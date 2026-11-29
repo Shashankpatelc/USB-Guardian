@@ -80,3 +80,9 @@ class SecurityLogger:
                     ip_address=ip_address,
                 )
             )
+
+    def close(self) -> None:
+        """Close file handlers cleanly (important for Windows file-handle release)."""
+        for handler in list(self._logger.handlers):
+            handler.close()
+            self._logger.removeHandler(handler)

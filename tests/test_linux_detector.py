@@ -1,5 +1,6 @@
 """Unit tests for Linux USB detection, USBGuard integration, and honest OS enforcement."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -50,7 +51,9 @@ def test_linux_usb_detector_filters_non_usb_and_extracts_interfaces(tmp_path: Pa
     (usb_sys / "authorized").write_text("1\n", encoding="utf-8")
     (usb_sys / "idVendor").write_text("0781\n", encoding="utf-8")
     (usb_sys / "idProduct").write_text("5581\n", encoding="utf-8")
-    iface0 = usb_sys / "2-1:1.0"
+    # Use '_' on Windows NTFS where ':' is reserved for Alternate Data Streams
+    sep = "_" if os.name == "nt" else ":"
+    iface0 = usb_sys / f"2-1{sep}1.0"
     iface0.mkdir()
     (iface0 / "bInterfaceClass").write_text("08\n", encoding="utf-8")
 
@@ -89,8 +92,9 @@ def test_proc_mounts_and_sysfs_composite_detection(tmp_path: Path):
 
     comp = tmp_path / "1-4"
     comp.mkdir()
+    sep = "_" if os.name == "nt" else ":"
     for idx, cls_code in enumerate(("08", "03")):
-        sub = comp / f"1-4:1.{idx}"
+        sub = comp / f"1-4{sep}1.{idx}"
         sub.mkdir()
         (sub / "bInterfaceClass").write_text(f"{cls_code}\n", encoding="utf-8")
     details = collect_usb_sysfs_details(comp)

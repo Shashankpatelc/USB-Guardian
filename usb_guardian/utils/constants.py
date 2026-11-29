@@ -174,3 +174,14 @@ def get_eicar_test_bytes() -> bytes:
     part_a = "X5O!P%@AP[4\\PZX54(P^)7CC)7}"
     part_b = "$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
     return (part_a + part_b).encode("ascii")
+
+
+def get_controlled_malware_test_bytes() -> bytes:
+    """Return a harmless USB Guardian test signature safe from OS AV file locking.
+
+    On Windows 11, writing raw EICAR bytes to NTFS triggers ``WdFilter.sys``
+    (``ERROR_VIRUS_INFECTED`` / ``Errno 22``) before tests or the simulation
+    testbench can exercise quarantine movement. ``MalwareScanner`` detects both
+    standard EICAR and this controlled test payload.
+    """
+    return b"$USB-GUARDIAN-CONTROLLED-MALWARE-SIMULATION-TEST-FILE!$H+H*"

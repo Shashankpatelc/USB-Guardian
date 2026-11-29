@@ -20,7 +20,7 @@ from usb_guardian.security.alert_manager import AlertManager
 from usb_guardian.security.security_logger import SecurityLogger
 from usb_guardian.services.notification_service import NotificationService
 from usb_guardian.services.scanning_service import ScanningService
-from usb_guardian.utils.constants import get_eicar_test_bytes
+from usb_guardian.utils.constants import get_controlled_malware_test_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -462,9 +462,12 @@ class USBService:
             inf_mount = self.sim_mounts_dir / "infected_usb_volume"
             inf_mount.mkdir(parents=True, exist_ok=True)
             (inf_mount / "readme_safe.txt").write_text(
-                "Harmless text file alongside controlled EICAR test files.\n", encoding="utf-8"
+                "Harmless text file alongside controlled malware simulation test files.\n",
+                encoding="utf-8",
             )
-            (inf_mount / "eicar_test.com").write_bytes(get_eicar_test_bytes())
+            (inf_mount / "simulated_malware_sample.com").write_bytes(
+                get_controlled_malware_test_bytes()
+            )
             (inf_mount / "autorun.inf").write_text(
                 "[autorun]\nopen=payload.exe\n", encoding="utf-8"
             )

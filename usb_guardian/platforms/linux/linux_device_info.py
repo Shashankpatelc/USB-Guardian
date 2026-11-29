@@ -94,7 +94,9 @@ def collect_usb_sysfs_details(
     classes: set[str] = set()
     try:
         for child in sys_dir.iterdir():
-            if child.is_dir() and child.name.startswith(f"{sys_dir.name}:"):
+            if child.is_dir() and child.name.startswith(
+                (f"{sys_dir.name}:", f"{sys_dir.name}_")
+            ):
                 iface_class = read_sysfs_attr(child / "bInterfaceClass").lower()
                 if len(iface_class) == 2:
                     classes.add(iface_class)

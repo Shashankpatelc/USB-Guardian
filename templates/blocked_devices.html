@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Blocked Devices — USB Guardian{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Explicitly Blocked USB Devices</h1>
+    <p>Devices denied access permanently until an authenticated administrator removes the block and authorizes them.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Active Blocklist ({{ blocked_devices | length }})</h2>
+  </div>
+  <div class="table-wrap">
+    {% if blocked_devices %}
+    <table>
+      <thead>
+        <tr>
+          <th>Device</th>
+          <th>Fingerprint</th>
+          <th>Reason</th>
+          <th>Severity</th>
+          <th>Blocked By</th>
+          <th>Created At</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in blocked_devices %}
+        <tr>
+          <td>
+            {% if item.device %}
+              <strong>{{ item.device.manufacturer or 'Unknown' }} {{ item.device.product or 'USB Device' }}</strong>
+              <div class="mono" style="color:var(--text-secondary);">{{ item.device.vendor_id }}:{{ item.device.product_id }}</div>
+            {% else %}
+              <strong>Registered Fingerprint</strong>
+            {% endif %}
+          </td>
+          <td class="mono">{{ item.fingerprint[:18] }}…</td>
+          <td>{{ item.reason }}</td>
+          <td><span class="badge badge-{{ item.severity }}">{{ item.severity }}</span></td>
+          <td>{{ item.blocked_by }}</td>
+          <td class="mono">{{ item.created_at }}</td>
+          <td>
+            <button class="btn btn-sm btn-warning" onclick='USBDevices.revokeDevice({{ item.fingerprint|tojson }})'>
+              Unblock (Return to Unknown)
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">No devices are on the explicit blocklist. Unknown devices are still denied automatically by Default Deny.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

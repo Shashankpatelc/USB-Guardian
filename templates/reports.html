@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Reports & Evaluation — USB Guardian{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Security Reports &amp; Evaluation Metrics</h1>
+    <p>Export compliance snapshots, audit logs, and measurable performance indicators in JSON, CSV, or Markdown.</p>
+  </div>
+  <div class="action-group">
+    <button class="btn btn-primary" onclick="USBSecurity.generateReport('json')">Generate JSON Report</button>
+    <button class="btn" onclick="USBSecurity.generateReport('csv')">Export Devices CSV</button>
+    <button class="btn" onclick="USBSecurity.generateReport('md')">Generate Markdown Summary</button>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <span class="kpi-label">Mean Evaluation Latency</span>
+    <span class="kpi-value">{{ analytics.summary.avg_decision_latency_ms }} ms</span>
+    <span class="kpi-meta">Detection-to-decision pipeline</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">OS-Level Enforced</span>
+    <span class="kpi-value">{{ analytics.summary.os_level_enforced_devices }}</span>
+    <span class="kpi-meta">Verified kernel/PnP blocks</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Infected Scans Caught</span>
+    <span class="kpi-value">{{ analytics.summary.infected_scans }}</span>
+    <span class="kpi-meta">Out of {{ analytics.summary.total_scans }} total scans</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Audit Log Entries</span>
+    <span class="kpi-value">{{ analytics.recent_audits | length }}</span>
+    <span class="kpi-meta">Recent administrative actions</span>
+  </div>
+</div>
+
+<div class="dashboard-split">
+  <div class="card">
+    <div class="card-header">
+      <h2>Generated Report Files ({{ report_files | length }})</h2>
+    </div>
+    <div class="table-wrap">
+      {% if report_files %}
+      <table>
+        <thead>
+          <tr>
+            <th>Filename</th>
+            <th>Format</th>
+            <th>Size</th>
+            <th>Download</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rf in report_files %}
+          <tr>
+            <td class="mono">{{ rf.filename }}</td>
+            <td><span class="badge badge-neutral">{{ rf.format | upper }}</span></td>
+            <td>{{ rf.size_bytes | human_bytes }}</td>
+            <td>
+              <a class="btn btn-sm btn-primary" href="{{ url_for('report_api.download_report', filename=rf.filename) }}">
+                Download
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty-state">No exported report files yet. Click a Generate button above to export one.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Administrative Audit Trail</h2>
+    </div>
+    <div class="table-wrap">
+      {% if analytics.recent_audits %}
+      <table>
+        <thead>
+          <tr>
+            <th>Actor</th>
+            <th>Action</th>
+            <th>Details</th>
+            <th>Timestamp</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in analytics.recent_audits %}
+          <tr>
+            <td><strong>{{ log.actor }}</strong></td>
+            <td class="mono">{{ log.action }}</td>
+            <td>{{ log.details }}</td>
+            <td class="mono">{{ log.timestamp }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty-state">No administrative actions recorded yet.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}USB Guardian — Zero-Trust Endpoint Control{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/logo.svg') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/responsive.css') }}" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="USB Guardian Shield" />
+        <div>
+          <div class="brand-title">USB Guardian</div>
+          <div class="brand-subtitle">Zero-Trust Endpoint</div>
+        </div>
+      </div>
+
+      <ul class="nav-menu">
+        <li>
+          <a href="{{ url_for('dashboard.dashboard_page') }}" class="nav-link {% if active_page == 'dashboard' %}active{% endif %}">
+            <span>Overview Dashboard</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('dashboard.devices_page') }}" class="nav-link {% if active_page == 'devices' %}active{% endif %}">
+            <span>USB Devices</span>
+            <span>{{ summary.connected_devices }}</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('dashboard.trusted_devices_page') }}" class="nav-link {% if active_page == 'trusted_devices' %}active{% endif %}">
+            <span>Trusted Devices</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('dashboard.blocked_devices_page') }}" class="nav-link {% if active_page == 'blocked_devices' %}active{% endif %}">
+            <span>Blocked Devices</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('dashboard.alerts_page') }}" class="nav-link {% if active_page == 'alerts' %}active{% endif %}">
+            <span>Security Alerts</span>
+            {% if summary.open_alerts > 0 %}
+            <span class="nav-badge">{{ summary.open_alerts }}</span>
+            {% endif %}
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('dashboard.scans_page') }}" class="nav-link {% if active_page == 'scans' %}active{% endif %}">
+            <span>Malware &amp; Quarantine</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('dashboard.policies_page') }}" class="nav-link {% if active_page == 'policies' %}active{% endif %}">
+            <span>Security Policies</span>
+          </a>
+        </li>
+        <li>
+          <a href="{{ url_for('dashboard.reports_page') }}" class="nav-link {% if active_page == 'reports' %}active{% endif %}">
+            <span>Reports &amp; Evaluation</span>
+          </a>
+        </li>
+      </ul>
+
+      <div class="sidebar-footer">
+        <div style="font-weight:600; color:#e2e8f0; margin-bottom:4px;">Active Platform: {{ runtime.active_platform | upper }}</div>
+        <div>Monitor: <span class="mono">{{ runtime.monitor_mode }}</span></div>
+        <div style="margin-top:4px;">
+          OS Enforcement:
+          {% if runtime.enforcement_capabilities.real_os_enforcement_ready %}
+            <span style="color:#34d399; font-weight:600;">Active</span>
+          {% else %}
+            <span style="color:#fbbf24; font-weight:600;">Policy-Only (Unprivileged)</span>
+          {% endif %}
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-status">
+          <span class="badge badge-trusted">Default Deny Mode</span>
+          {% if runtime.enforcement_capabilities.real_os_enforcement_ready %}
+            <span class="badge badge-os">Kernel Enforcement Ready</span>
+          {% else %}
+            <span class="badge badge-warning" title="Web server runs unprivileged by design; connect USBGuard or privileged helper for kernel bus blocking.">
+              DB Policy Mode (USBGuard/Helper Not Attached)
+            </span>
+          {% endif %}
+        </div>
+
+        <div class="topbar-actions">
+          <button class="btn btn-sm" onclick="USBDevices.refreshHardware()">Scan Hardware Bus</button>
+          <button class="btn btn-sm btn-warning" onclick="USBGuardian.runEmergencyRecovery()" title="Re-authorize pure HID keyboards/mice if locked">
+            Input Recovery
+          </button>
+          {% if admin_user %}
+            <span class="badge badge-os">Admin: {{ admin_user }}</span>
+            <button class="btn btn-sm" onclick="USBGuardian.logoutAdmin()">Sign Out</button>
+          {% else %}
+            <button class="btn btn-sm btn-primary" onclick="USBGuardian.openLoginModal()">Admin Sign In</button>
+          {% endif %}
+        </div>
+      </header>
+
+      <main class="content-container">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <!-- Administrator Sign-In Modal -->
+  <div id="login-modal" class="modal-backdrop">
+    <div class="modal-panel">
+      <h3 style="margin-bottom:6px;">Administrator Authentication</h3>
+      <p style="color:var(--text-secondary); font-size:12.5px; margin-bottom:16px;">
+        Only authenticated administrators can authorize devices, modify policies, or release quarantine items.
+        {% if dev_hint_user %}
+        <br/><span style="color:#7dd3fc;">Dev credentials: <code>{{ dev_hint_user }}</code> / <code>usbguardian-admin</code></span>
+        {% endif %}
+      </p>
+      <form onsubmit="USBGuardian.submitLogin(event)">
+        <div class="form-group">
+          <label for="admin-username">Username</label>
+          <input id="admin-username" class="form-input" type="text" value="{{ dev_hint_user or '' }}" required />
+        </div>
+        <div class="form-group">
+          <label for="admin-password">Password</label>
+          <input id="admin-password" class="form-input" type="password" value="{% if dev_hint_user %}usbguardian-admin{% endif %}" required />
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:18px;">
+          <button type="button" class="btn" onclick="USBGuardian.closeLoginModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Device Authorization Modal -->
+  <div id="authorize-modal" class="modal-backdrop">
+    <div class="modal-panel">
+      <h3 style="margin-bottom:6px;">Authorize USB Device</h3>
+      <p style="color:var(--text-secondary); font-size:12.5px; margin-bottom:12px;">
+        Fingerprint: <code id="auth-device-fp"></code>
+      </p>
+      <div id="auth-identity-warning" class="enforcement-notice warn" style="display:none; margin-bottom:12px;">
+        Incomplete Hardware Identity (missing/generic serial). Permanent trust is blocked by Zero-Trust policy; use Temporary Authorization if access is required.
+      </div>
+      <form onsubmit="USBDevices.submitAuthorize(event)">
+        <div class="form-group">
+          <label for="auth-device-mode">Authorization Scope</label>
+          <select id="auth-device-mode" class="form-select" onchange="USBDevices.toggleDurationField()">
+            <option value="permanent">Permanent Trust (Full Hardware Identity Required)</option>
+            <option value="temporary">Temporary Time-Bounded Access</option>
+          </select>
+        </div>
+        <div class="form-group" id="auth-duration-group" style="display:none;">
+          <label for="auth-device-duration">Duration (Minutes)</label>
+          <input id="auth-device-duration" class="form-input" type="number" min="1" max="10080" value="60" />
+        </div>
+        <div class="form-group">
+          <label for="auth-device-label">Device Label</label>
+          <input id="auth-device-label" class="form-input" type="text" placeholder="e.g., Lab Backup Kingston 32GB" />
+        </div>
+        <div class="form-group">
+          <label for="auth-device-notes">Justification / Notes</label>
+          <input id="auth-device-notes" class="form-input" type="text" placeholder="Ticket or approval reference" />
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:18px;">
+          <button type="button" class="btn" onclick="USBDevices.closeAuthorizeModal()">Cancel</button>
+          <button type="submit" class="btn btn-success">Approve &amp; Enforce</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/devices.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/alerts.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

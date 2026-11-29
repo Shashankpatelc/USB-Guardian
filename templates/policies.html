@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Security Policies — USB Guardian{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Zero-Trust Security Policies</h1>
+    <p>All policy modifications require administrator authentication and are recorded in the immutable audit log.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Active Policy Controls</h2>
+  </div>
+  <div class="card-body">
+    <div class="policy-list">
+      {% for p in policies %}
+      <div class="policy-row">
+        <div>
+          <strong class="mono" style="color:#f8fafc;">{{ p.key }}</strong>
+          <p style="color:var(--text-secondary); font-size:13px; margin-top:3px;">{{ p.description }}</p>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">
+            Updated by <code>{{ p.updated_by }}</code> at {{ p.updated_at }}
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          {% if p.value_type == 'bool' %}
+            <input
+              type="checkbox"
+              id="pol-{{ p.key }}"
+              style="width:18px; height:18px; cursor:pointer;"
+              {% if p.value == 'true' %}checked{% endif %}
+              onchange="USBSecurity.savePolicy('{{ p.key }}', 'pol-{{ p.key }}', 'bool')"
+            />
+          {% else %}
+            <input
+              type="text"
+              id="pol-{{ p.key }}"
+              class="form-input mono"
+              style="width:150px;"
+              value="{{ p.value }}"
+            />
+            <button class="btn btn-sm btn-primary" onclick="USBSecurity.savePolicy('{{ p.key }}', 'pol-{{ p.key }}', '{{ p.value_type }}')">
+              Save
+            </button>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Linux USBGuard Safe Baseline Policy Generator</h2>
+  </div>
+  <div class="card-body">
+    <p style="color:var(--text-secondary); font-size:13px; margin-bottom:10px;">
+      Apply these baseline rules to <code>/etc/usbguard/rules.conf</code> on Kali Linux / Ubuntu so essential USB hubs and pure HID keyboards/mice remain active while unknown Mass Storage and BadUSB composite devices are blocked pre-mount:
+    </p>
+    <div class="code-block">{{ baseline_usbguard_rules | join('\n') }}</div>
+  </div>
+</div>
+{% endblock %}

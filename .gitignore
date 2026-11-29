@@ -1,0 +1,44 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Packaging / build artifacts
+build/
+dist/
+*.egg-info/
+
+# Runtime database, logs, quarantine, and generated reports
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/simulated_mounts/
+logs/*.log
+logs/*.log.*
+quarantine/*
+!quarantine/.gitkeep
+reports/*
+!reports/.gitkeep
+!data/.gitkeep
+!logs/.gitkeep
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+.env

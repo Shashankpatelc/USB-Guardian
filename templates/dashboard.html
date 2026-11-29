@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — USB Guardian{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Endpoint USB Security Posture</h1>
+    <p>Real-time Zero-Trust USB identification, OS access-control tracking, and removable-media malware defense.</p>
+  </div>
+</div>
+
+{% if not runtime.enforcement_capabilities.real_os_enforcement_ready %}
+<div class="enforcement-notice warn">
+  <strong>Enforcement Transparency Notice:</strong> The web management server runs unprivileged by security design.
+  <code>USBGuard</code> / isolated root helper is not currently attached on this host, so hardware blocks are recorded as
+  <code>policy_only_unprivileged</code> and are never falsely reported as OS-kernel enforced.
+</div>
+{% endif %}
+
+{% if simulation_enabled %}
+<div class="testbench-banner">
+  <div>
+    <div style="display:flex; align-items:center; gap:8px; margin-bottom:3px;">
+      <span class="badge badge-simulated">Simulation Testbench</span>
+      <strong>Interactive USB Threat &amp; Authorization Lab</strong>
+    </div>
+    <p style="font-size:12.5px; color:var(--text-secondary);">
+      Inject controlled test scenarios (clearly tagged <code>source=simulated</code>) to validate Default-Deny, BadUSB detection, and EICAR quarantine.
+    </p>
+  </div>
+  <div class="testbench-buttons">
+    <button class="btn btn-sm" onclick="USBDevices.simulateScenario('unknown_drive')">+ Unknown USB</button>
+    <button class="btn btn-sm btn-warning" onclick="USBDevices.simulateScenario('missing_serial')">+ Missing Serial</button>
+    <button class="btn btn-sm btn-danger" onclick="USBDevices.simulateScenario('composite_badusb')">+ BadUSB (HID+Storage)</button>
+    <button class="btn btn-sm btn-success" onclick="USBDevices.simulateScenario('trusted_clean_drive')">+ Clean SanDisk</button>
+    <button class="btn btn-sm btn-danger" onclick="USBDevices.simulateScenario('infected_eicar_drive')">+ EICAR + Autorun USB</button>
+  </div>
+</div>
+{% endif %}
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <span class="kpi-label">Discovered USB Devices</span>
+    <span class="kpi-value">{{ summary.total_devices }}</span>
+    <span class="kpi-meta">{{ summary.connected_devices }} connected · {{ summary.hardware_devices }} hw / {{ summary.simulated_devices }} sim</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Authorized Devices</span>
+    <span class="kpi-value" style="color:var(--accent-emerald);">{{ summary.trusted_permanent + summary.trusted_temporary }}</span>
+    <span class="kpi-meta">{{ summary.trusted_permanent }} permanent · {{ summary.trusted_temporary }} temporary</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Blocked / Restricted</span>
+    <span class="kpi-value" style="color:var(--accent-red);">{{ summary.explicitly_blocked + summary.restricted_devices }}</span>
+    <span class="kpi-meta">{{ summary.explicitly_blocked }} blocklisted · {{ summary.restricted_devices }} file-restricted</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Open Security Alerts</span>
+    <span class="kpi-value" style="color:var(--accent-amber);">{{ summary.open_alerts }}</span>
+    <span class="kpi-meta">{{ summary.total_alerts }} total incidents logged</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Quarantined Threats</span>
+    <span class="kpi-value" style="color:var(--accent-cyan);">{{ summary.active_quarantined_files }}</span>
+    <span class="kpi-meta">{{ summary.total_scans }} malware scans ({{ summary.avg_decision_latency_ms }} ms avg decision)</span>
+  </div>
+</div>
+
+<div class="charts-grid">
+  <div class="card">
+    <div class="card-header"><h2>Device Trust Distribution</h2></div>
+    <div class="card-body" id="chart-trust-donut"></div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h2>Hardware Risk Profile</h2></div>
+    <div class="card-body" id="chart-risk-bars"></div>
+  </div>
+</div>
+
+<div class="dashboard-split">
+  <div class="card">
+    <div class="card-header">
+      <h2>Recent USB Devices</h2>
+      <a href="{{ url_for('dashboard.devices_page') }}" class="btn btn-sm">View All</a>
+    </div>
+    <div class="table-wrap">
+      {% if devices %}
+      <table>
+        <thead>
+          <tr>
+            <th>Device</th>
+            <th>VID:PID / Serial</th>
+            <th>Trust Status</th>
+            <th>Enforcement</th>
+            <th>File Scan</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in devices %}
+          <tr>
+            <td>
+              <strong>{{ d.manufacturer or 'Unknown' }} {{ d.product or 'USB Drive' }}</strong>
+              <div style="margin-top:3px;">
+                {% if d.source == 'simulated' %}
+                  <span class="badge badge-simulated">Simulated</span>
+                {% else %}
+                  <span class="badge badge-neutral">Hardware</span>
+                {% endif %}
+                <span class="badge badge-{{ d.risk_level }}">Risk: {{ d.risk_level }}</span>
+              </div>
+            </td>
+            <td class="mono">
+              {{ d.vendor_id }}:{{ d.product_id }}<br/>
+              <span style="color:var(--text-secondary);">{{ d.serial or 'NO-SERIAL' }}</span>
+            </td>
+            <td><span class="badge badge-{{ d.trust_state }}">{{ d.trust_state | replace('_', ' ') }}</span></td>
+            <td>
+              {% if d.enforced_at_os_level %}
+                <span class="badge badge-os">OS Enforced ({{ d.enforcement_mode }})</span>
+              {% elif d.enforcement_mode == 'simulated_testbench' %}
+                <span class="badge badge-simulated">Simulated</span>
+              {% else %}
+                <span class="badge badge-policy">Policy DB Only</span>
+              {% endif %}
+            </td>
+            <td><span class="badge badge-{{ d.scan_status }}">{{ d.scan_status }}</span></td>
+            <td>
+              <div class="action-group">
+                <button class="btn btn-sm btn-success" onclick='USBDevices.openAuthorizeModal({{ d.fingerprint|tojson }}, {{ (d.manufacturer ~ " " ~ d.product)|trim|tojson }}, {{ d.has_complete_identity|tojson }})'>Authorize</button>
+                <button class="btn btn-sm btn-danger" onclick='USBDevices.blockDevice({{ d.fingerprint|tojson }})'>Block</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty-state">No USB storage devices detected yet. Connect a USB drive or run a Testbench scenario above.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Live Security Event Stream</h2>
+      <a href="{{ url_for('dashboard.alerts_page') }}" class="btn btn-sm">Alerts</a>
+    </div>
+    <div class="card-body">
+      {% if events %}
+      <ul class="timeline-list">
+        {% for ev in events %}
+        <li class="timeline-item">
+          <div class="timeline-top">
+            <strong>{{ ev.event_type | replace('_', ' ') | title }}</strong>
+            <span class="mono" style="color:var(--text-muted); font-size:11px;">{{ ev.timestamp }}</span>
+          </div>
+          <div style="font-size:12px; color:var(--text-secondary);">{{ ev.details }}</div>
+          <div style="margin-top:4px; font-size:11px; color:var(--text-muted);" class="mono">
+            FP: {{ ev.fingerprint[:14] }}… {% if ev.latency_ms > 0 %}· {{ ev.latency_ms }} ms{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty-state">No USB events logged yet.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  fetch("/api/dashboard/summary")
+    .then((r) => r.json())
+    .then((data) => {
+      const t = data.distributions.trust_states;
+      USBCharts.renderDonutSummary("chart-trust-donut", [
+        { label: "Trusted (Permanent)", value: t.trusted || 0, color: "#10b981" },
+        { label: "Temporary Access", value: t.temporarily_authorized || 0, color: "#38bdf8" },
+        { label: "Unknown (Default Deny)", value: t.unknown || 0, color: "#f59e0b" },
+        { label: "Blocked", value: t.blocked || 0, color: "#ef4444" },
+        { label: "Restricted (Malware)", value: t.restricted || 0, color: "#a855f7" },
+      ]);
+      const r = data.distributions.risk_levels;
+      USBCharts.renderHorizontalBarChart("chart-risk-bars", [
+        { label: "Low Risk (Verified Identity)", value: r.low || 0, color: "#10b981" },
+        { label: "Medium Risk", value: r.medium || 0, color: "#38bdf8" },
+        { label: "High Risk (Missing/Spoofed ID)", value: r.high || 0, color: "#f59e0b" },
+        { label: "Critical Risk (BadUSB / Collision)", value: r.critical || 0, color: "#ef4444" },
+      ]);
+    });
+</script>
+{% endblock %}

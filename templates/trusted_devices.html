@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Trusted Devices — USB Guardian{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Authorized &amp; Trusted USB Devices</h1>
+    <p>Devices granted permanent, temporary, or restricted status. Note: hardware trust never bypasses malware scanning.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Active Authorization Registry ({{ trusted_devices | length }})</h2>
+  </div>
+  <div class="table-wrap">
+    {% if trusted_devices %}
+    <table>
+      <thead>
+        <tr>
+          <th>Label &amp; Hardware</th>
+          <th>Fingerprint</th>
+          <th>Authorization Type</th>
+          <th>Approved By</th>
+          <th>Expires At</th>
+          <th>File Scan Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in trusted_devices %}
+        <tr>
+          <td>
+            <strong>{{ item.label or 'Authorized USB' }}</strong>
+            {% if item.device %}
+            <div class="mono" style="color:var(--text-secondary); font-size:12px;">
+              {{ item.device.vendor_id }}:{{ item.device.product_id }} · SN: {{ item.device.serial or 'N/A' }}
+            </div>
+            {% endif %}
+            {% if item.notes %}
+            <div style="font-size:11.5px; color:var(--text-muted);">{{ item.notes }}</div>
+            {% endif %}
+          </td>
+          <td class="mono">{{ item.fingerprint[:18] }}…</td>
+          <td>
+            {% if item.authorization_type == 'restricted' %}
+              <span class="badge badge-restricted">Restricted (Malware Flag)</span>
+            {% elif item.authorization_type == 'temporary' %}
+              <span class="badge badge-temporarily_authorized">Temporary</span>
+            {% else %}
+              <span class="badge badge-trusted">Permanent</span>
+            {% endif %}
+          </td>
+          <td>{{ item.authorized_by }}</td>
+          <td class="mono">{{ item.expires_at or 'Never' }}</td>
+          <td>
+            {% if item.device %}
+              <span class="badge badge-{{ item.device.scan_status }}">{{ item.device.scan_status }}</span>
+            {% else %}
+              <span class="badge badge-neutral">Unknown</span>
+            {% endif %}
+          </td>
+          <td>
+            <div class="action-group">
+              <button class="btn btn-sm btn-warning" onclick='USBDevices.revokeDevice({{ item.fingerprint|tojson }})'>Revoke Trust</button>
+              <button class="btn btn-sm btn-danger" onclick='USBDevices.blockDevice({{ item.fingerprint|tojson }})'>Move to Blocklist</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">No USB devices have been authorized yet. Zero-Trust Default Deny is active.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

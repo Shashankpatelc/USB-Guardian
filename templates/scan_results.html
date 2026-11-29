@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Malware Scans & Quarantine — USB Guardian{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Malware Scanning &amp; Quarantine Vault</h1>
+    <p>Non-executing ClamAV + static EICAR &amp; removable-media autorun inspection. Infected trusted drives are restricted automatically.</p>
+  </div>
+  <div>
+    {% if clamav_available %}
+      <span class="badge badge-os">Scanner Engine: ClamAV + Static Heuristics</span>
+    {% else %}
+      <span class="badge badge-warning">Scanner Engine: Static Signature + Heuristics (ClamAV binary not installed)</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Quarantined Threat Artifacts ({{ quarantined | length }})</h2>
+  </div>
+  <div class="table-wrap">
+    {% if quarantined %}
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Threat Signature</th>
+          <th>Original USB Path</th>
+          <th>SHA-256 Digest</th>
+          <th>Size</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for q in quarantined %}
+        <tr>
+          <td class="mono">#{{ q.id }}</td>
+          <td><span class="badge badge-infected">{{ q.threat_name }}</span></td>
+          <td class="mono">{{ q.original_path }}</td>
+          <td class="mono" title="{{ q.sha256 }}">{{ q.sha256[:18] }}…</td>
+          <td>{{ q.file_size | human_bytes }}</td>
+          <td>
+            {% if q.status == 'quarantined' %}
+              <span class="badge badge-warning">Isolated (0400)</span>
+            {% elif q.status == 'deleted' %}
+              <span class="badge badge-neutral">Deleted</span>
+            {% else %}
+              <span class="badge badge-temporarily_authorized">{{ q.status }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if q.status == 'quarantined' %}
+            <div class="action-group">
+              <button class="btn btn-sm" onclick="USBSecurity.restoreQuarantine({{ q.id }})">Restore</button>
+              <button class="btn btn-sm btn-danger" onclick="USBSecurity.deleteQuarantine({{ q.id }})">Purge</button>
+            </div>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">No quarantined files in vault.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Scan Execution History ({{ scans | length }})</h2>
+  </div>
+  <div class="table-wrap">
+    {% if scans %}
+    <table>
+      <thead>
+        <tr>
+          <th>Scan ID</th>
+          <th>Device Fingerprint</th>
+          <th>Target Path</th>
+          <th>Engine</th>
+          <th>Outcome</th>
+          <th>Files / Threats</th>
+          <th>Duration</th>
+          <th>Completed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in scans %}
+        <tr>
+          <td class="mono">#{{ s.id }}</td>
+          <td class="mono">{{ s.fingerprint[:14] }}…</td>
+          <td class="mono">{{ s.target_path }}</td>
+          <td>{{ s.scanner_engine }}</td>
+          <td><span class="badge badge-{{ s.status }}">{{ s.status | upper }}</span></td>
+          <td>{{ s.files_scanned }} scanned · {{ s.infected_count }} infected · {{ s.suspicious_count }} suspicious</td>
+          <td class="mono">{{ s.duration_ms }} ms</td>
+          <td class="mono">{{ s.completed_at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">No malware scans have run yet. Authorize a mounted or simulated USB volume to trigger scanning.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

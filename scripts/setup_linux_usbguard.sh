@@ -133,19 +133,24 @@ enable_usbguard_mode() {
 enable_sysfs_mode() {
   require_root
   configure_sudoers_helper
+  local python_bin="/usr/bin/python3"
+  [[ -x "${REPO_ROOT}/.venv/bin/python" ]] && python_bin="${REPO_ROOT}/.venv/bin/python"
 
-  # Udev rule: lock new USB devices at authorized=0 by default, auto-allowing ONLY pure Hubs (09)
-  cat > "$UDEV_RULE_FILE" <<'EOF'
+  # Udev rule: lock new USB devices at authorized=0 by default, then run privileged_enforcer.py
+  # auto-gate to immediately unlock pure Hubs (09) & pure HID keyboards/mice (03 without 08)
+  # while keeping all Mass Storage (08) & BadUSB (03+08) locked BEFORE /dev/sdb is created!
+  cat > "$UDEV_RULE_FILE" <<EOF
 # USB Guardian native sysfs pre-/dev/sdb bus lock
 ACTION=="add", SUBSYSTEM=="usb", KERNEL=="usb*", ATTR{authorized_default}="0"
 ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{bDeviceClass}=="09", ATTR{authorized}="1"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", RUN+="${python_bin} ${ENFORCER_SCRIPT} auto-gate --bus-port %k"
 EOF
 
   for f in /sys/bus/usb/devices/usb*/authorized_default; do
     [[ -w "$f" ]] && echo 0 > "$f"
   done
   command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules || true
-  echo "[+] Native Linux sysfs authorized_default=0 pre-/dev/sdb gate is ACTIVE."
+  echo "[+] Native Linux sysfs authorized_default=0 pre-/dev/sdb gate is ACTIVE (pure HID/Hubs protected)."
 }
 
 disable_protection() {

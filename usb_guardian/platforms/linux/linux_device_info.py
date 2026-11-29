@@ -90,8 +90,14 @@ def get_block_mounts(proc_mounts_path: str | Path = "/proc/mounts") -> dict[str,
         for line in mounts_file.read_text(encoding="utf-8", errors="ignore").splitlines():
             parts = line.split()
             if len(parts) >= 2 and parts[0].startswith("/dev/"):
-                # Decode escaped octal spaces (\040) used in /proc/mounts
-                mount_dir = parts[1].replace("\\040", " ")
+                # Decode octal escapes (\040 space, \011 tab, \012 newline, \134 backslash) in /proc/mounts
+                mount_dir = (
+                    parts[1]
+                    .replace("\\040", " ")
+                    .replace("\\011", "\t")
+                    .replace("\\012", "\n")
+                    .replace("\\134", "\\")
+                )
                 mounts[parts[0]] = mount_dir
     except OSError:
         pass
@@ -99,14 +105,21 @@ def get_block_mounts(proc_mounts_path: str | Path = "/proc/mounts") -> dict[str,
 
 
 def find_mount_for_disk(device_node: str | None, mounts: dict[str, str] | None = None) -> str:
-    """Find mount point for *device_node* (e.g., '/dev/sdb') or any of its partitions ('/dev/sdb1')."""
+    """Find mount point for *device_node* (e.g., '/dev/sdb') or its partitions ('/dev/sdb1')."""
     if not device_node:
         return ""
     active_mounts = mounts if mounts is not None else get_block_mounts()
     if device_node in active_mounts:
         return active_mounts[device_node]
     for dev_path, mount_point in active_mounts.items():
-        if dev_path.startswith(device_node):
+        if not dev_path.startswith(device_node):
+            continue
+        suffix = dev_path[len(device_node) :]
+        # Match '/dev/sdb1' for '/dev/sdb' or '/dev/mmcblk0p1' for '/dev/mmcblk0',
+        # while avoiding false prefix match '/dev/sdaa1' for '/dev/sda'!
+        if suffix.isdigit() or (
+            len(suffix) >= 2 and suffix[0] == "p" and suffix[1:].isdigit() and device_node[-1].isdigit()
+        ):
             return mount_point
     return ""
 

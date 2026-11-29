@@ -51,7 +51,7 @@ Removable USB storage media remain a persistent vector for endpoint compromise, 
 - **Linux OS Integration:** `pyudev` (`usb` + `block` netlink monitors), Linux `sysfs` (`/sys/bus/usb/devices/<port>/descriptors` binary TLV parser + `authorized_default`), `procfs` (`/proc/mounts`), `USBGuard`, one-click launcher (`start_linux.sh`) & `scripts/setup_linux_usbguard.sh`
 - **Windows OS Integration:** PowerShell 5.1+/7+, WMI/CIM (`Win32_DiskDrive`, `Win32_PnPEntity`, `PnpDevice` module), Registry `USBSTOR`
 - **Malware Scanning:** ClamAV (`clamscan` / `clamdscan`) + built-in non-executing static signature & heuristic engine
-- **Testing Framework:** `pytest` (27 automated unit and end-to-end integration tests)
+- **Testing Framework:** `pytest` (29 automated unit and end-to-end integration tests)
 
 ### Minimum Hardware Requirements
 - **Processor:** Dual-core x86_64 / ARM64 CPU (1.6 GHz+)
@@ -75,7 +75,7 @@ Every subsystem and source file in the repository is documented in detail across
 | **`05_MALWARE_QUARANTINE_AND_ALERTS_EXPLANATION.md`** | Complete code walkthrough of `usb_guardian/security/` & `usb_guardian/utils/` (ClamAV + EICAR + Windows Defender `WinError 225` detection, autorun/masquerade heuristics, `0400` quarantine vault, alerts, rotating JSON audit logger) |
 | **`06_DATABASE_AND_SERVICES_CODE_EXPLANATION.md`** | Complete SQLite 9-table schema, `models.py`, `repository.py`, and all 4 orchestration services in `usb_guardian/services/` (`USBService`, `ScanningService`, `NotificationService`, `ReportingService`) |
 | **`07_API_AND_FRONTEND_DASHBOARD_EXPLANATION.md`** | Complete REST API reference (including `/api/health`), constant-time session authentication, all 9 Jinja2 HTML templates (`templates/`), and all CSS/JS modules (`static/`, including offline SVG charts) |
-| **`08_TESTING_EVALUATION_AND_VIVA_GUIDE.md`** | Detailed walkthrough of all 27 `pytest` tests (`tests/`), performance & latency metrics, demo runbook, and 13 MCA Viva-Voce Q&A |
+| **`08_TESTING_EVALUATION_AND_VIVA_GUIDE.md`** | Detailed walkthrough of all 29 `pytest` tests (`tests/`), performance & latency metrics, demo runbook, and 13 MCA Viva-Voce Q&A |
 
 ---
 

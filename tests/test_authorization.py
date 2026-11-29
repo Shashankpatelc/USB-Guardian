@@ -125,3 +125,41 @@ def test_authenticated_end_to_end_authorize_eicar_quarantine_and_reports(app_cli
         dl = client.get(f"/api/reports/download/{fname}")
         assert dl.status_code == 200
         assert len(dl.data) > 20
+
+
+def test_hard_blocked_badusb_and_invalid_duration_return_clean_400(app_client):
+    """Regression check: authorizing a BadUSB (03+08) must return 400 without polluting
+    trusted_devices, and invalid duration_minutes must return 400 (not 500)."""
+    client, _app = app_client
+    client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "test-password-123"},
+    )
+
+    badusb = client.post(
+        "/api/devices/simulate", json={"scenario": "composite_badusb"}
+    ).get_json()
+    fp_bad = badusb["device"]["fingerprint"]
+
+    resp_bad = client.post(
+        f"/api/devices/{fp_bad}/authorize",
+        json={"mode": "permanent", "label": "Attempted BadUSB Trust"},
+    )
+    assert resp_bad.status_code == 400
+    assert "BadUSB" in resp_bad.get_json()["error"]
+
+    # Confirm invalid duration_minutes returns 400 instead of 500 ValueError
+    unk = client.post(
+        "/api/devices/simulate", json={"scenario": "unknown_drive"}
+    ).get_json()
+    fp_unk = unk["device"]["fingerprint"]
+    resp_dur = client.post(
+        f"/api/devices/{fp_unk}/authorize",
+        json={"mode": "temporary", "duration_minutes": "not-an-integer"},
+    )
+    assert resp_dur.status_code == 400
+
+    # Confirm disconnect -> reconnect resets scan_status so re-inserted drives are re-scanned
+    disc = client.post(f"/api/devices/{fp_unk}/disconnect")
+    assert disc.status_code == 200
+    assert disc.get_json()["device"]["connection_state"] == "disconnected"

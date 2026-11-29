@@ -129,8 +129,8 @@ class USBDetector:
                 sys_name = getattr(usb_dev, "sys_name", None) or (
                     Path(sys_path).name if sys_path else ""
                 )
-                if not sys_name or sys_name.startswith("usb"):
-                    # Skip USB host root hubs (usb1, usb2, ...)
+                if not sys_name or sys_name.startswith("usb") or ":" in sys_name:
+                    # Skip USB host root hubs (usb1, usb2, ...) and child interfaces (1-2:1.0)
                     continue
 
                 sysfs_details = collect_usb_sysfs_details(sys_path)

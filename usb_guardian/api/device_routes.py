@@ -47,10 +47,14 @@ def authorize_device(fingerprint: str) -> Any:
     label = str(payload.get("label") or "").strip()
     notes = str(payload.get("notes") or "").strip()
     duration_raw = payload.get("duration_minutes")
-    duration_minutes = int(duration_raw) if duration_raw is not None else None
 
     services = current_app.extensions["usb_guardian"]
     try:
+        duration_minutes = (
+            int(duration_raw)
+            if duration_raw is not None and str(duration_raw).strip() != ""
+            else None
+        )
         result = services["usb_service"].authorize_and_enforce(
             fingerprint=fingerprint,
             mode=mode,
@@ -63,7 +67,7 @@ def authorize_device(fingerprint: str) -> Any:
         return jsonify(result)
     except LookupError as exc:
         return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         return jsonify({"error": str(exc)}), 400
 
 

@@ -1,6 +1,6 @@
 # Testing and Evaluation Plan
 
-## 1. Automated Test Suite (`27 Passed` via `pytest`)
+## 1. Automated Test Suite (`29 Passed` via `pytest`)
 
 Run the complete test suite:
 
@@ -15,9 +15,9 @@ Run the complete test suite:
 | `tests/test_trust_manager.py` | 4 | Permanent trust, missing-serial guardrails, temporary expiration, blocklist, and malware restriction |
 | `tests/test_policy_manager.py` | 2 | Default Zero-Trust seeding, type validation, and administrative audit logging |
 | `tests/test_security_engine.py` | 4 | Default Deny, composite HID+Storage BadUSB hard block, serial spoofing detection, infected-trusted downgrade |
-| `tests/test_linux_detector.py` | 5 | `pyudev` filtering, **pre-`/dev/sdb` binary USB descriptor (`descriptors`) parsing for `08` & `03+08`**, **monitor pre-`/dev/sdb` -> mounted `/dev/sdb` transition**, `/proc/mounts` decoding, `USBGuard` & `sysfs` vs. unprivileged honesty |
+| `tests/test_linux_detector.py` | 6 | `pyudev` filtering, **pre-`/dev/sdb` binary USB descriptor (`descriptors`) parsing for `08` & `03+08`**, **monitor pre-`/dev/sdb` -> mounted `/dev/sdb` transition**, **`sysfs` auto-gate HID safety**, `/proc/mounts` prefix/octal decoding, `USBGuard` & `sysfs` vs. unprivileged honesty |
 | `tests/test_windows_detector.py` | 4 | Windows PnP ID parsing, CIM sibling class correlation, `Disable-PnpDevice` vs. unprivileged reporting, Windows Defender `WinError 225` malware handling |
-| `tests/test_authorization.py` | 3 | In-memory EICAR & controlled signatures, session authentication enforcement, end-to-end quarantine + restriction + report downloads |
+| `tests/test_authorization.py` | 4 | In-memory EICAR & controlled signatures, session authentication enforcement, end-to-end quarantine + restriction + report downloads, BadUSB/duration validation guardrails |
 
 ## 2. Controlled Physical & Testbench Evaluation Parameters
 

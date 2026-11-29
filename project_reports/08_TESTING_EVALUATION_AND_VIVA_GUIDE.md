@@ -2,7 +2,7 @@
 
 ---
 
-## 1. Automated Test Suite Explanation (`27 Passed` in `pytest`)
+## 1. Automated Test Suite Explanation (`29 Passed` in `pytest`)
 
 Run the full suite on Linux or Windows 11:
 ```bash
@@ -13,7 +13,7 @@ pytest -v
 - **`core_stack`:** Creates a fresh SQLite database inside `pytest`'s isolated `tmp_path` and wires `Repository`, `PolicyManager`, `TrustManager`, `AuthorizationManager`, `DeviceManager`, `EventManager`, and `SecurityEngine`.
 - **`app_client`:** Creates a full isolated Flask application (`TESTING=True`, background monitor disabled, temporary `data/`, `logs/`, `quarantine/`, `reports/` folders) and closes `SecurityLogger` file handles on teardown for clean Windows NTFS cleanup.
 
-### Breakdown of All 27 Test Cases
+### Breakdown of All 29 Test Cases
 
 | File | Test Function | What It Verifies |
 |---|---|---|
@@ -35,7 +35,8 @@ pytest -v
 | `test_linux_detector.py` | `test_linux_usb_detector_filters_non_usb_and_extracts_interfaces` | Ignores PCIe NVMe `/dev/nvme0n1`, extracts `/dev/sdb` USB attributes & `08` class |
 | `test_linux_detector.py` | `test_pre_sdb_locked_pendrive_and_badusb_detected_via_binary_descriptors` | Parses binary `/sys/bus/usb/devices/<port>/descriptors` when `authorized=0` (no `/dev/sdb`), detecting `08` pendrive & `03+08` BadUSB while ignoring pure `03` keyboards |
 | `test_linux_detector.py` | `test_monitor_emits_on_pre_sdb_arrival_and_post_authorization_mount` | Verifies `LinuxUSBMonitor` fires at `0 ms` pre-`/dev/sdb` arrival AND fires again when authorized `/dev/sdb` mounts at `/media/kali/USB` |
-| `test_linux_detector.py` | `test_proc_mounts_and_sysfs_composite_detection` | Decodes `\040` spaces in `/proc/mounts` and detects `["03", "08"]` composite interfaces |
+| `test_linux_detector.py` | `test_proc_mounts_and_sysfs_composite_detection` | Decodes `\040` spaces in `/proc/mounts`, prevents `/dev/sda` vs `/dev/sdaa1` false prefix matches, and detects `["03", "08"]` composite interfaces |
+| `test_linux_detector.py` | `test_privileged_enforcer_auto_gate_unlocks_pure_hid_and_holds_pendrives` | Verifies `sysfs` udev `auto-gate` unlocks pure `03h` keyboards while keeping `08h` pendrives & `03h+08h` BadUSB locked at `authorized=0` |
 | `test_linux_detector.py` | `test_usbguard_manager_and_honest_linux_controller` | Tests `USBGuard` CLI allow/block, unprivileged `policy_only_unprivileged` honesty, and `sysfs` `authorized=0` |
 | `test_windows_detector.py` | `test_parse_windows_pnp_device_ids` | Parses `USB\VID_...` & `USBSTOR\...`, rejecting `&`-synthesized non-serial IDs |
 | `test_windows_detector.py` | `test_windows_usb_detector_parses_cim_output_and_composite_siblings` | Extracts Windows `E:` drive letters and `HIDClass` composite siblings |
@@ -44,6 +45,7 @@ pytest -v
 | `test_authorization.py` | `test_eicar_and_controlled_signatures_match_in_memory` | Verifies 68-byte EICAR and controlled test signature matching |
 | `test_authorization.py` | `test_unauthenticated_admin_actions_are_rejected` | Confirms all 8 HTML views return `200` while unauthenticated `POST`/`PUT` return `401` |
 | `test_authorization.py` | `test_authenticated_end_to_end_authorize_eicar_quarantine_and_reports` | Full E2E flow: login -> simulate -> authorize -> malware scan -> quarantine isolation -> `restricted` downgrade -> purge -> alert resolve -> JSON/CSV/MD report download |
+| `test_authorization.py` | `test_hard_blocked_badusb_and_invalid_duration_return_clean_400` | Verifies attempting to authorize a `03+08` BadUSB or sending malformed `duration_minutes` returns HTTP `400` without polluting `trusted_devices` |
 
 ---
 
@@ -51,7 +53,7 @@ pytest -v
 
 | Parameter | Observed Result | How Measured |
 |---|---|---|
-| **Automated Test Pass Rate** | **100% (`27 / 27` tests)** | `pytest -v` on Linux & Windows 11 (`~0.5s – 5.0s`) |
+| **Automated Test Pass Rate** | **100% (`29 / 29` tests)** | `pytest -v` on Linux & Windows 11 (`~0.5s – 5.0s`) |
 | **Decision Pipeline Latency** | **`1.5 ms – 30 ms`** | High-resolution `time.perf_counter()` stored in `device_events.latency_ms` |
 | **Unknown Device Blocking** | **100% Default-Deny** | Verified across `unknown_drive`, `missing_serial`, and `composite_badusb` |
 | **BadUSB Detection** | **100% (`critical` block)** | Tested on Linux `bInterfaceClass` (`03`+`08`) and Windows `HIDClass` sibling containers |

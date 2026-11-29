@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from usb_guardian.core.device_identifier import DeviceIdentifier, NormalizedDeviceIdentity
@@ -9,7 +10,7 @@ from usb_guardian.core.fingerprint import FingerprintGenerator, FingerprintResul
 from usb_guardian.core.risk_analyzer import RiskAnalyzer, RiskAssessment
 from usb_guardian.database.models import DeviceRecord
 from usb_guardian.database.repository import Repository
-from usb_guardian.utils.helpers import utc_now_iso
+from usb_guardian.utils.helpers import parse_iso_timestamp, utc_now, utc_now_iso
 
 
 class DeviceManager:
@@ -40,12 +41,20 @@ class DeviceManager:
             else []
         )
         recent_events = self.repository.list_device_events(
-            fingerprint=fp_result.fingerprint, limit=10
+            fingerprint=fp_result.fingerprint, limit=15
+        )
+        cutoff = utc_now() - timedelta(seconds=60)
+        flapping_count = sum(
+            1
+            for ev in recent_events
+            if ev.event_type in ("device_connected", "device_disconnected")
+            and (ts := parse_iso_timestamp(ev.timestamp)) is not None
+            and ts >= cutoff
         )
         risk = self.risk_analyzer.evaluate(
             identity=identity,
             same_serial_devices=same_serial,
-            recent_event_count=len(recent_events),
+            recent_event_count=flapping_count,
         )
 
         now = utc_now_iso()

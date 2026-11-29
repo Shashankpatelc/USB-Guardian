@@ -101,6 +101,7 @@ is_server_listening() {
 }
 
 stop_running_server() {
+  local stopped="false"
   if [[ -f "$PID_FILE" ]]; then
     local pid
     pid="$(cat "$PID_FILE" 2>/dev/null || true)"
@@ -108,8 +109,17 @@ stop_running_server() {
       kill "$pid" 2>/dev/null || true
       sleep 0.5
       echo "[+] Stopped USB Guardian server (PID ${pid})."
+      stopped="true"
     fi
     rm -f "$PID_FILE"
+  fi
+  if [[ "$stopped" == "false" ]] && command -v pgrep >/dev/null 2>&1; then
+    local pids
+    pids="$(pgrep -f "${REPO_ROOT}/app.py" 2>/dev/null || true)"
+    for p in $pids; do
+      kill "$p" 2>/dev/null || true
+      echo "[+] Stopped USB Guardian server (PID ${p})."
+    done
   fi
 }
 
@@ -133,7 +143,7 @@ if [[ "$ACTION" == "stop" ]]; then
   exit 0
 elif [[ "$ACTION" == "disable" ]]; then
   stop_running_server
-  run_as_root bash "$SETUP_SCRIPT" --disable
+  run_as_root /bin/bash "$SETUP_SCRIPT" --disable
   notify_user "USB Guardian Disabled" "Restored default Linux USB automount behavior."
   exit 0
 fi
@@ -200,9 +210,9 @@ is_kernel_gate_ready() {
 if [[ "$SKIP_ROOT" != "true" ]] && ! is_kernel_gate_ready; then
   echo "[*] Enabling Linux Pre-/dev/sdb USB Bus Protection (one-time administrator authorization)..."
   if command -v usbguard >/dev/null 2>&1; then
-    run_as_root bash "$SETUP_SCRIPT" --enable --user "$RUN_USER" || echo "[!] Continuing in unprivileged DB-policy mode."
+    run_as_root /bin/bash "$SETUP_SCRIPT" --enable --user "$RUN_USER" || echo "[!] Continuing in unprivileged DB-policy mode."
   else
-    run_as_root bash "$SETUP_SCRIPT" --enable-sysfs --user "$RUN_USER" || echo "[!] Continuing in unprivileged DB-policy mode."
+    run_as_root /bin/bash "$SETUP_SCRIPT" --enable-sysfs --user "$RUN_USER" || echo "[!] Continuing in unprivileged DB-policy mode."
   fi
 fi
 

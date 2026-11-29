@@ -129,9 +129,16 @@ class SecurityEngine:
             if risk_override
             else ("03" in device.interface_classes and "08" in device.interface_classes)
         )
-        has_serial_collision = (
-            risk_override.has_serial_collision if risk_override else False
-        )
+        if risk_override is not None:
+            has_serial_collision = risk_override.has_serial_collision
+        elif device.has_complete_identity and device.serial:
+            same_serial = self.device_manager.repository.find_devices_by_serial(device.serial)
+            has_serial_collision = any(
+                d.vendor_id != device.vendor_id or d.product_id != device.product_id
+                for d in same_serial
+            )
+        else:
+            has_serial_collision = False
 
         # 1. Hard hardware-level threat overrides (BadUSB composite HID+Storage or serial spoofing)
         if is_composite_hid_storage and self.policy_manager.get_bool(

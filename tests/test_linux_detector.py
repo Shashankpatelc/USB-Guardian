@@ -227,10 +227,13 @@ def test_monitor_emits_on_pre_sdb_arrival_and_post_authorization_mount():
 def test_proc_mounts_and_sysfs_composite_detection(tmp_path: Path):
     mounts_file = tmp_path / "mounts"
     mounts_file.write_text(
-        "/dev/sda1 / ext4 rw 0 0\n/dev/sdb1 /media/kali/KINGSTON\\040DRIVE vfat rw 0 0\n",
+        "/dev/sdaa1 /mnt/wrong ext4 rw 0 0\n"
+        "/dev/sda1 / ext4 rw 0 0\n"
+        "/dev/sdb1 /media/kali/KINGSTON\\040DRIVE vfat rw 0 0\n",
         encoding="utf-8",
     )
     mounts = get_block_mounts(mounts_file)
+    assert find_mount_for_disk("/dev/sda", mounts) == "/"
     assert find_mount_for_disk("/dev/sdb", mounts) == "/media/kali/KINGSTON DRIVE"
 
     comp = tmp_path / "1-4"
@@ -242,6 +245,36 @@ def test_proc_mounts_and_sysfs_composite_detection(tmp_path: Path):
         (sub / "bInterfaceClass").write_text(f"{cls_code}\n", encoding="utf-8")
     details = collect_usb_sysfs_details(comp)
     assert details["interface_classes"] == ["03", "08"]
+
+
+def test_privileged_enforcer_auto_gate_unlocks_pure_hid_and_holds_pendrives(tmp_path: Path):
+    """Regression check: sysfs auto-gate unlocks pure HID keyboards (03h) while keeping
+    Mass Storage (08h) and BadUSB (03h+08h) locked at authorized=0."""
+    from scripts.privileged_enforcer import _auto_gate_sysfs_port
+
+    kbd_dir = tmp_path / "1-1"
+    kbd_dir.mkdir()
+    (kbd_dir / "authorized").write_text("0\n", encoding="utf-8")
+    (kbd_dir / "descriptors").write_bytes(_make_usb_descriptors([0x03]))
+
+    usb_dir = tmp_path / "1-2"
+    usb_dir.mkdir()
+    (usb_dir / "authorized").write_text("0\n", encoding="utf-8")
+    (usb_dir / "descriptors").write_bytes(_make_usb_descriptors([0x08]))
+
+    badusb_dir = tmp_path / "1-3"
+    badusb_dir.mkdir()
+    (badusb_dir / "authorized").write_text("0\n", encoding="utf-8")
+    (badusb_dir / "descriptors").write_bytes(_make_usb_descriptors([0x03, 0x08]))
+
+    assert _auto_gate_sysfs_port("1-1", sysfs_root=tmp_path) == 0
+    assert (kbd_dir / "authorized").read_text(encoding="utf-8").strip() == "1"
+
+    assert _auto_gate_sysfs_port("1-2", sysfs_root=tmp_path) == 0
+    assert (usb_dir / "authorized").read_text(encoding="utf-8").strip() == "0"
+
+    assert _auto_gate_sysfs_port("1-3", sysfs_root=tmp_path) == 0
+    assert (badusb_dir / "authorized").read_text(encoding="utf-8").strip() == "0"
 
 
 def test_usbguard_manager_and_honest_linux_controller(tmp_path: Path):

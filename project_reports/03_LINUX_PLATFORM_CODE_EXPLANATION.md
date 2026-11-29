@@ -56,3 +56,4 @@ USB Guardian prevents `/dev/sdb` creation completely by locking newly inserted U
   - `sudo bash scripts/setup_linux_usbguard.sh --enable --user $USER` (configures `USBGuard` pre-`/dev/sdb` policy + unprivileged IPC + isolated `sudoers` helper).
   - `sudo bash scripts/setup_linux_usbguard.sh --enable-sysfs --user $USER` (zero-package fallback using native Linux `authorized_default=0` udev rules).
   - `sudo bash scripts/setup_linux_usbguard.sh --disable` (instantly restores normal Linux USB automounting).
+- **`start_linux.sh` (One-Click Linux Launcher):** Automates `.venv` setup, desktop shortcut creation (`USB-Guardian.desktop`), one-time `setup_linux_usbguard.sh` activation, server + real-time monitor launch, and automatic browser opening (`http://127.0.0.1:5000`).

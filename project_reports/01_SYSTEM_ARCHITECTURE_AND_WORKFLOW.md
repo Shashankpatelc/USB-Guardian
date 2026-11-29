@@ -97,7 +97,7 @@
 - **Key Design Choices:**
   - `SECRET_KEY`: Reads `USB_GUARDIAN_SECRET_KEY` from environment variables or generates a cryptographically random 256-bit key via `secrets.token_hex(32)` so Flask session cookies cannot be forged.
   - `DATA_DIR`, `LOGS_DIR`, `QUARANTINE_DIR`, `REPORTS_DIR`: Configurable via environment variables so automated tests (`TestingConfig`) can isolate every run inside temporary directories (`pytest` `tmp_path`).
-  - `PRIVILEGED_HELPER_CMD`: Optional command string pointing to `scripts/privileged_enforcer.py` so privileged OS actions stay outside the web process.
+  - `PRIVILEGED_HELPER_CMD`: Calls `_default_privileged_helper_cmd()`, which automatically wires `sudo -n <python> scripts/privileged_enforcer.py` on Linux whenever `/etc/sudoers.d/usb-guardian` has been installed by `start_linux.sh` / `setup_linux_usbguard.sh` (while keeping `PRIVILEGED_HELPER_CMD = ""` in `TestingConfig`).
   - `get_config(name)`: Selects the active config class from `USB_GUARDIAN_ENV` (`development`, `testing`, `production`).
 
 ### 3.2 `app.py` — Flask Application Factory & Dependency Wiring
@@ -114,9 +114,21 @@
   9. Registers custom Jinja2 filter `human_bytes` (`format_bytes`), security response headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy`), and all API/HTML blueprints via `register_blueprints(app)`.
   10. Starts the background USB hardware monitor thread (`usb_service.start_monitoring()`) when `ENABLE_BACKGROUND_MONITOR` is true and registers `atexit.register(usb_service.stop_monitoring)` for graceful shutdown.
 
-### 3.3 `scripts/privileged_enforcer.py` — Isolated Root Helper
+### 3.3 `scripts/privileged_enforcer.py` & `scripts/setup_linux_usbguard.sh` — Isolated Pre-`/dev/sdb` Kernel Control
 - **Purpose:** Satisfies Section 10 of the specification: *"The system must not run its entire web application with administrator privileges. Privileged device-control operations must be isolated in a restricted system service."*
-- **How It Works:**
+- **`scripts/privileged_enforcer.py`:**
   - Accepts only strictly validated CLI arguments (`action` in `allow|block|recover`, `--vid` matching `^[0-9a-fA-F]{4}$`, `--pid` matching `^[0-9a-fA-F]{4}$`, `--bus-port` matching `^[0-9]+-[0-9]+(\.[0-9]+)*$`).
   - Rejects path-traversal or shell-metacharacter inputs before touching `USBGuardManager` or `/sys/bus/usb/devices/<port>/authorized`.
-  - Can be authorized in `/etc/sudoers.d/usb-guardian` for only the service account without exposing root privileges to Flask.
+  - On `recover`, re-authorizes pure HID (`03h`) and Hub (`09h`) ports across both `USBGuard` and `sysfs` while keeping `08h` storage locked.
+- **`scripts/setup_linux_usbguard.sh`:**
+  - Configures `USBGuard` (`--enable`) or native Linux `sysfs` `authorized_default=0` udev rules (`--enable-sysfs`) so pendrives and BadUSB devices are stopped at `0 ms` **before `/dev/sdX` is created**, plus writes `/etc/sudoers.d/usb-guardian` (`chmod 0440`, validated with `visudo -cf`) for the unprivileged web user.
+  - Supports `--status` diagnostics and `--disable` instant rollback.
+
+### 3.4 `start_linux.sh` — One-Click Linux Launcher & Desktop Shortcut Installer
+- **Purpose:** Gives administrators and demo evaluators a true **one-click / one-command startup** (`./start_linux.sh` or double-clicking the auto-installed `USB-Guardian.desktop` icon).
+- **Automated Sequence:**
+  1. Drops root back to `$SUDO_USER` automatically if accidentally invoked with `sudo`, guaranteeing Flask never runs as `root`.
+  2. Creates `.venv/` and installs `requirements.txt` if missing.
+  3. Installs `usb-guardian.desktop` into `~/.local/share/applications/` and `~/Desktop/`.
+  4. Enables pre-`/dev/sdb` kernel protection via `setup_linux_usbguard.sh` on first run (using terminal `sudo` or GUI `pkexec`).
+  5. Starts `app.py`, polls `/api/dashboard/summary` until live, automatically opens `http://127.0.0.1:5000` via `xdg-open`, and keeps real-time USB monitoring active continuously (with `--background`, `--stop`, and `--disable-guard` lifecycle flags).

@@ -2,7 +2,7 @@
 
 ---
 
-## 1. Automated Test Suite Explanation (`25 Passed` in `pytest`)
+## 1. Automated Test Suite Explanation (`27 Passed` in `pytest`)
 
 Run the full suite on Linux or Windows 11:
 ```bash
@@ -13,7 +13,7 @@ pytest -v
 - **`core_stack`:** Creates a fresh SQLite database inside `pytest`'s isolated `tmp_path` and wires `Repository`, `PolicyManager`, `TrustManager`, `AuthorizationManager`, `DeviceManager`, `EventManager`, and `SecurityEngine`.
 - **`app_client`:** Creates a full isolated Flask application (`TESTING=True`, background monitor disabled, temporary `data/`, `logs/`, `quarantine/`, `reports/` folders) and closes `SecurityLogger` file handles on teardown for clean Windows NTFS cleanup.
 
-### Breakdown of All 25 Test Cases
+### Breakdown of All 27 Test Cases
 
 | File | Test Function | What It Verifies |
 |---|---|---|
@@ -33,6 +33,8 @@ pytest -v
 | `test_security_engine.py` | `test_serial_collision_across_different_vid_pid_is_blocked` | Reused serial on mismatched `VID:PID` triggers `serial_spoofing_detected` block |
 | `test_security_engine.py` | `test_trusted_device_with_infected_files_is_restricted` | Infected trusted drive immediately switches to `ACTION_RESTRICT_INVESTIGATE` |
 | `test_linux_detector.py` | `test_linux_usb_detector_filters_non_usb_and_extracts_interfaces` | Ignores PCIe NVMe `/dev/nvme0n1`, extracts `/dev/sdb` USB attributes & `08` class |
+| `test_linux_detector.py` | `test_pre_sdb_locked_pendrive_and_badusb_detected_via_binary_descriptors` | Parses binary `/sys/bus/usb/devices/<port>/descriptors` when `authorized=0` (no `/dev/sdb`), detecting `08` pendrive & `03+08` BadUSB while ignoring pure `03` keyboards |
+| `test_linux_detector.py` | `test_monitor_emits_on_pre_sdb_arrival_and_post_authorization_mount` | Verifies `LinuxUSBMonitor` fires at `0 ms` pre-`/dev/sdb` arrival AND fires again when authorized `/dev/sdb` mounts at `/media/kali/USB` |
 | `test_linux_detector.py` | `test_proc_mounts_and_sysfs_composite_detection` | Decodes `\040` spaces in `/proc/mounts` and detects `["03", "08"]` composite interfaces |
 | `test_linux_detector.py` | `test_usbguard_manager_and_honest_linux_controller` | Tests `USBGuard` CLI allow/block, unprivileged `policy_only_unprivileged` honesty, and `sysfs` `authorized=0` |
 | `test_windows_detector.py` | `test_parse_windows_pnp_device_ids` | Parses `USB\VID_...` & `USBSTOR\...`, rejecting `&`-synthesized non-serial IDs |
@@ -49,7 +51,7 @@ pytest -v
 
 | Parameter | Observed Result | How Measured |
 |---|---|---|
-| **Automated Test Pass Rate** | **100% (`25 / 25` tests)** | `pytest -v` on Linux & Windows 11 (`~0.5s – 5.0s`) |
+| **Automated Test Pass Rate** | **100% (`27 / 27` tests)** | `pytest -v` on Linux & Windows 11 (`~0.5s – 5.0s`) |
 | **Decision Pipeline Latency** | **`1.5 ms – 30 ms`** | High-resolution `time.perf_counter()` stored in `device_events.latency_ms` |
 | **Unknown Device Blocking** | **100% Default-Deny** | Verified across `unknown_drive`, `missing_serial`, and `composite_badusb` |
 | **BadUSB Detection** | **100% (`critical` block)** | Tested on Linux `bInterfaceClass` (`03`+`08`) and Windows `HIDClass` sibling containers |
@@ -57,7 +59,7 @@ pytest -v
 
 ---
 
-## 3. Top 12 MCA Viva-Voce Questions & Answers
+## 3. Top 13 MCA Viva-Voce Questions & Answers
 
 1. **Q: Why is `VID:PID` alone insufficient to authenticate a USB drive?**  
    **A:** Vendor ID and Product ID only identify the device *model*, not the individual physical unit, and inexpensive programmable USB microcontrollers can spoof any `VID:PID` pair. USB Guardian requires a valid, non-generic hardware serial number alongside `VID:PID` and interface classes to grant permanent trust.
@@ -94,3 +96,6 @@ pytest -v
 
 12. **Q: How are administrator passwords checked in the API?**  
     **A:** Using `hmac.compare_digest()`, which performs a constant-time byte comparison to prevent timing side-channel attacks, combined with `@admin_required` session verification and immutable `audit_logs`.
+
+13. **Q: When Linux holds a newly inserted pendrive at `authorized = 0` *before* `/dev/sdb` or child `sysfs` interface folders (`2-1:1.0`) exist, how can USB Guardian still know whether it is a pendrive, a BadUSB, or a regular keyboard?**  
+    **A:** Even when `authorized = 0`, the Linux kernel populates the world-readable raw binary USB descriptor stream at `/sys/bus/usb/devices/<port>/descriptors`. `parse_usb_binary_descriptors()` parses the USB Type-Length-Value (TLV) Device (`0x01`) and Interface (`0x04`) descriptors directly from bytes to identify Mass Storage (`08h`) and composite HID+Storage (`03h + 08h`) at `0 ms` before `usb-storage` ever binds or `/dev/sdb` is created.

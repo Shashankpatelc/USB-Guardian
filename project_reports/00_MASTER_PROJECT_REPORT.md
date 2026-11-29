@@ -12,7 +12,7 @@
 
 Removable USB storage media remain a persistent vector for endpoint compromise, data exfiltration, autorun trojans, air-gap bridging malware, and composite human-interface keystroke-injection hardware ("BadUSB"). Conventional antivirus tools scan filesystem contents *after* the operating system has already enumerated the USB controller, bound storage/HID drivers, and mounted partitions—leaving hosts exposed to pre-scan execution and hardware-level spoofing.
 
-**USB Guardian** addresses this gap through a unified, cross-platform Zero-Trust endpoint security system implemented in Python. By default, no unknown USB mass-storage device is trusted. Upon connection, USB Guardian extracts normalized hardware descriptors (`Vendor ID`, `Product ID`, `Manufacturer`, `Product`, `Serial Number`, and `USB Interface Classes`), computes a deterministic SHA-256 hardware fingerprint (`usbg-fp-v1`), evaluates hardware anomaly indicators (composite HID+Storage interfaces, missing/generic serials, and VID/PID serial collisions), and enforces access decisions via operating-system-specific adapters (`USBGuard` and `sysfs` on Linux; PowerShell CIM/PnP and `USBSTOR` controls on Windows 11). Hardware trust is strictly separated from filesystem safety: even permanently trusted USB drives undergo automated, non-executing malware and heuristic scanning (ClamAV + static EICAR/signature checks + autorun/masquerade heuristics), with infected files immediately isolated in a read-only (`0400`) quarantine vault and the compromised device automatically downgraded to `restricted`.
+**USB Guardian** addresses this gap through a unified, cross-platform Zero-Trust endpoint security system implemented in Python. By default, no unknown USB mass-storage device is trusted. On Linux, USB Guardian enforces **0-millisecond pre-`/dev/sdb` USB bus gating** (`authorized = 0` via `USBGuard` or `sysfs` `authorized_default = 0`) and parses raw binary USB TLV descriptors (`/sys/bus/usb/devices/<port>/descriptors`) so unknown pendrives and composite BadUSB devices are stopped *before* `usb-storage` binds or `/dev/sdX` is created. Across both Linux and Windows 11, USB Guardian extracts normalized hardware descriptors (`Vendor ID`, `Product ID`, `Manufacturer`, `Product`, `Serial Number`, and `USB Interface Classes`), computes a deterministic SHA-256 hardware fingerprint (`usbg-fp-v1`), evaluates hardware anomaly indicators (composite HID+Storage interfaces, missing/generic serials, and VID/PID serial collisions), and enforces access decisions via OS-specific adapters (`USBGuard`/`sysfs` on Linux; PowerShell CIM/PnP and `USBSTOR` controls on Windows 11). Hardware trust is strictly separated from filesystem safety: even permanently trusted USB drives undergo automated, non-executing malware and heuristic scanning (ClamAV + static EICAR/signature checks + autorun/masquerade heuristics), with infected files immediately isolated in a read-only (`0400`) quarantine vault and the compromised device automatically downgraded to `restricted`.
 
 ---
 
@@ -48,10 +48,10 @@ Removable USB storage media remain a persistent vector for endpoint compromise, 
 - **Programming Language:** Python 3.10+ (tested on Python 3.11, 3.12, and 3.14)
 - **Web Framework:** Flask 3.1+ (`Werkzeug`, `Jinja2`)
 - **Database:** SQLite 3 (Write-Ahead Logging `WAL` mode, 9 normalized relational tables)
-- **Linux OS Integration:** `pyudev`, Linux `sysfs` (`/sys/bus/usb/devices`), `procfs` (`/proc/mounts`), `USBGuard`
+- **Linux OS Integration:** `pyudev` (`usb` + `block` netlink monitors), Linux `sysfs` (`/sys/bus/usb/devices/<port>/descriptors` binary TLV parser + `authorized_default`), `procfs` (`/proc/mounts`), `USBGuard`, one-click launcher (`start_linux.sh`) & `scripts/setup_linux_usbguard.sh`
 - **Windows OS Integration:** PowerShell 5.1+/7+, WMI/CIM (`Win32_DiskDrive`, `Win32_PnPEntity`, `PnpDevice` module), Registry `USBSTOR`
 - **Malware Scanning:** ClamAV (`clamscan` / `clamdscan`) + built-in non-executing static signature & heuristic engine
-- **Testing Framework:** `pytest` (25 automated unit and end-to-end integration tests)
+- **Testing Framework:** `pytest` (27 automated unit and end-to-end integration tests)
 
 ### Minimum Hardware Requirements
 - **Processor:** Dual-core x86_64 / ARM64 CPU (1.6 GHz+)
@@ -68,14 +68,14 @@ Every subsystem and source file in the repository is documented in detail across
 | Report File | Contents Covered |
 |---|---|
 | **`00_MASTER_PROJECT_REPORT.md`** *(this file)* | Executive overview, abstract, problem statement, existing vs. proposed comparison, requirements, and master index |
-| **`01_SYSTEM_ARCHITECTURE_AND_WORKFLOW.md`** | Layered architecture, Data Flow Diagrams (Level 0/1/2), 12-step Zero-Trust workflow, root entry-point code explanations (`app.py`, `config.py`, `scripts/privileged_enforcer.py`) |
+| **`01_SYSTEM_ARCHITECTURE_AND_WORKFLOW.md`** | Layered architecture, Data Flow Diagrams (Level 0/1/2), 12-step Zero-Trust workflow, root entry-point & launcher code explanations (`start_linux.sh`, `app.py`, `config.py`, `scripts/privileged_enforcer.py`, `scripts/setup_linux_usbguard.sh`) |
 | **`02_CORE_SECURITY_ENGINE_CODE_EXPLANATION.md`** | Complete code walkthrough of all 9 modules in `usb_guardian/core/` (identification, SHA-256 fingerprinting, risk scoring, policies, trust, authorization, device/event managers, security engine) |
-| **`03_LINUX_PLATFORM_CODE_EXPLANATION.md`** | Complete code walkthrough of `usb_guardian/platforms/linux/` (`pyudev`, `sysfs`, `/proc/mounts`, `USBGuard` CLI parser, baseline HID safety rules, `LinuxUSBController`) |
+| **`03_LINUX_PLATFORM_CODE_EXPLANATION.md`** | Complete code walkthrough of `usb_guardian/platforms/linux/` (pre-`/dev/sdb` binary USB descriptor parser, 3-stage `USBDetector`, dual-subsystem `LinuxUSBMonitor`, `USBGuard` CLI parser, `LinuxUSBController`, `setup_linux_usbguard.sh`) |
 | **`04_WINDOWS_PLATFORM_CODE_EXPLANATION.md`** | Complete code walkthrough of `usb_guardian/platforms/windows/` (PnP ID parser, PowerShell CIM script, composite container ID detection, `Disable-PnpDevice`, Linux vs. Windows enforcement comparison) |
 | **`05_MALWARE_QUARANTINE_AND_ALERTS_EXPLANATION.md`** | Complete code walkthrough of `usb_guardian/security/` & `usb_guardian/utils/` (ClamAV + EICAR + Windows Defender `WinError 225` detection, autorun/masquerade heuristics, `0400` quarantine vault, alerts, rotating JSON audit logger) |
 | **`06_DATABASE_AND_SERVICES_CODE_EXPLANATION.md`** | Complete SQLite 9-table schema, `models.py`, `repository.py`, and all 4 orchestration services in `usb_guardian/services/` (`USBService`, `ScanningService`, `NotificationService`, `ReportingService`) |
-| **`07_API_AND_FRONTEND_DASHBOARD_EXPLANATION.md`** | Complete REST API reference, constant-time session authentication, all 9 Jinja2 HTML templates (`templates/`), and all CSS/JS modules (`static/`, including offline SVG charts) |
-| **`08_TESTING_EVALUATION_AND_VIVA_GUIDE.md`** | Detailed walkthrough of all 25 `pytest` tests (`tests/`), performance & latency metrics, demo runbook, and 20 MCA Viva-Voce Q&A |
+| **`07_API_AND_FRONTEND_DASHBOARD_EXPLANATION.md`** | Complete REST API reference (including `/api/health`), constant-time session authentication, all 9 Jinja2 HTML templates (`templates/`), and all CSS/JS modules (`static/`, including offline SVG charts) |
+| **`08_TESTING_EVALUATION_AND_VIVA_GUIDE.md`** | Detailed walkthrough of all 27 `pytest` tests (`tests/`), performance & latency metrics, demo runbook, and 13 MCA Viva-Voce Q&A |
 
 ---
 

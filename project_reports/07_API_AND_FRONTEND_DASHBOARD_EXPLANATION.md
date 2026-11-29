@@ -13,6 +13,7 @@
 
 | Method & Endpoint | Auth | Module | Purpose |
 |---|---|---|---|
+| `GET /api/health` | Public | `__init__.py` | Service health & active OS/pre-`/dev/sdb` runtime capabilities |
 | `GET /api/auth/session` | Public | `__init__.py` | Check current admin session status |
 | `POST /api/auth/login` | Public | `__init__.py` | Authenticate administrator & issue signed session cookie |
 | `POST /api/auth/logout` | Public | `__init__.py` | Destroy administrator session |
@@ -44,9 +45,9 @@
 
 ## 2. Frontend Jinja2 HTML Templates (`templates/`)
 
-1. **`base.html`**: Master SOC layout with sidebar navigation, live alert badge counter, active OS platform & monitor status footer, topbar status badges (`Default Deny Mode`, `Kernel Enforcement Ready` vs `DB Policy Mode`), `Scan Hardware Bus` & `Input Recovery` buttons, **Administrator Sign-In Modal**, and **Device Authorization Modal** (which automatically warns and switches to `Temporary` when `has_complete_identity` is `False`).
+1. **`base.html`**: Master SOC layout with sidebar navigation, live alert badge counter, active OS platform & monitor status footer, topbar status badges (`Default Deny Mode`, `Pre-/dev/sdX Kernel Gate Active`, `Kernel Enforcement Ready` vs `DB Policy Mode`), `Scan Hardware Bus` & `Input Recovery` buttons, **Administrator Sign-In Modal**, and **Device Authorization Modal** (which automatically warns and switches to `Temporary` when `has_complete_identity` is `False`).
 2. **`dashboard.html`** (`/`): Executive overview displaying Enforcement Transparency banner, interactive 5-button Simulation Testbench, 5 KPI cards, SVG Trust Distribution Donut Chart, SVG Hardware Risk Profile Bar Chart, Recent USB Devices table, and Live Security Event Stream with millisecond latencies.
-3. **`devices.html`** (`/devices`): Full hardware inventory showing `VID:PID`, `Serial`, `Device Node`, `Mount Point`, human-readable capacity, truncated SHA-256 fingerprint, USB interface class badges, risk score & primary anomaly reason, trust status, honest OS enforcement badge, file scan badge, and action buttons (`Authorize`, `Scan Files`, `Block`, `Revoke`).
+3. **`devices.html`** (`/devices`): Full hardware inventory showing `VID:PID`, `Serial`, `Device Node` (displaying `Blocked Pre-/dev/sdX (Port <bus_port>)` when held at `authorized=0` before block device creation), `Mount Point`, human-readable capacity, truncated SHA-256 fingerprint, USB interface class badges, risk score & primary anomaly reason, trust status, honest OS enforcement badge, file scan badge, and action buttons (`Authorize`, `Scan Files`, `Block`, `Revoke`).
 4. **`trusted_devices.html`** (`/trusted-devices`): Registry of `Permanent`, `Temporary` (with UTC expiry), and `Restricted (Malware Flag)` devices alongside their separate file scan status.
 5. **`blocked_devices.html`** (`/blocked-devices`): Explicit blocklist showing block reason, severity, actor, timestamp, and `Unblock (Return to Unknown)` button.
 6. **`security_alerts.html`** (`/alerts`): Incident queue with severity pills (`CRITICAL`, `HIGH`, `MEDIUM`), full descriptions, and `Acknowledge` / `Resolve` workflow buttons.

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Security Alerts — USB Guardian{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Security Incident Alerts</h1>
+    <p>Unauthorized USB connections, BadUSB composite interface detections, serial anomalies, and malware alerts.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Incident Queue ({{ alerts | length }})</h2>
+  </div>
+  <div class="table-wrap">
+    {% if alerts %}
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Severity</th>
+          <th>Incident</th>
+          <th>Device Fingerprint</th>
+          <th>Status</th>
+          <th>Timestamp</th>
+          <th>Response</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in alerts %}
+        <tr>
+          <td class="mono">#{{ a.id }}</td>
+          <td><span class="badge badge-{{ a.severity }}">{{ a.severity | upper }}</span></td>
+          <td>
+            <strong>{{ a.title }}</strong>
+            <div style="color:var(--text-secondary); font-size:12px; margin-top:2px;">{{ a.description }}</div>
+          </td>
+          <td class="mono">{{ a.fingerprint[:14] ~ '…' if a.fingerprint else '—' }}</td>
+          <td>
+            {% if a.status == 'resolved' %}
+              <span class="badge badge-trusted">Resolved</span>
+            {% elif a.status == 'acknowledged' %}
+              <span class="badge badge-temporarily_authorized">Acknowledged</span>
+            {% else %}
+              <span class="badge badge-critical">Open</span>
+            {% endif %}
+          </td>
+          <td class="mono">{{ a.created_at }}</td>
+          <td>
+            <div class="action-group">
+              {% if a.status == 'open' %}
+              <button class="btn btn-sm" onclick="USBSecurity.acknowledgeAlert({{ a.id }})">Acknowledge</button>
+              {% endif %}
+              {% if a.status != 'resolved' %}
+              <button class="btn btn-sm btn-success" onclick="USBSecurity.resolveAlert({{ a.id }})">Resolve</button>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">No security alerts recorded.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -90,6 +90,7 @@ export USB_GUARDIAN_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.toke
 
 ## Documentation
 
+- **[Complete Project Reports & Code Explanations (`project_reports/`)](project_reports/00_MASTER_PROJECT_REPORT.md)**
 - [System Architecture](docs/architecture.md)
 - [Database Design](docs/database_design.md)
 - [Zero-Trust Security Policy](docs/security_policy.md)

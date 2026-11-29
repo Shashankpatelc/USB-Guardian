@@ -1,10 +1,10 @@
-"""Real-time Linux USB connection and disconnection monitor."""
+"""Real-time Linux USB monitor watching BOTH pre-/dev/sdb USB bus and block events."""
 
 from __future__ import annotations
 
 import logging
 import threading
-import time
+from pathlib import Path
 from typing import Any, Callable
 
 try:
@@ -20,18 +20,22 @@ MonitorCallback = Callable[[str, dict[str, Any]], None]
 
 
 class LinuxUSBMonitor:
-    """Monitors Linux udev block events for USB disk arrivals and removals.
+    """Monitors Linux udev events across BOTH ``usb`` and ``block`` subsystems.
 
-    Uses ``pyudev.MonitorObserver`` when kernel netlink sockets are available,
-    and automatically falls back to lightweight snapshot polling in container
-    or restricted environments.
+    Why both subsystems are monitored:
+    1. ``subsystem="usb"`` (``DEVTYPE="usb_device"``): Fires at ``0 ms`` when a pendrive
+       is inserted — even when ``USBGuard`` or ``authorized_default=0`` blocks the device
+       **before ``/dev/sdb`` is created**!
+    2. ``subsystem="block"`` (``DEVTYPE="disk"`` / ``"partition"``): Fires after an
+       administrator authorizes the pendrive so ``USBService`` learns its newly created
+       ``/dev/sdX`` node and mount point and runs automated malware scanning.
     """
 
     def __init__(
         self,
         callback: MonitorCallback,
         detector: USBDetector | None = None,
-        poll_interval: float = 3.0,
+        poll_interval: float = 2.5,
     ):
         self.callback = callback
         self.detector = detector or USBDetector()
@@ -39,9 +43,18 @@ class LinuxUSBMonitor:
         self._observer: Any | None = None
         self._poll_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
-        self._known_nodes: dict[str, dict[str, Any]] = {}
+        self._known_devices: dict[str, dict[str, Any]] = {}
+        self._lock = threading.RLock()
         self.running = False
         self.mode = "stopped"
+
+    @staticmethod
+    def _device_key(info: dict[str, Any]) -> str:
+        return str(
+            info.get("bus_port")
+            or info.get("device_node")
+            or f"{info.get('vendor_id')}:{info.get('product_id')}:{info.get('serial')}"
+        )
 
     def start(self) -> None:
         if self.running:
@@ -51,15 +64,20 @@ class LinuxUSBMonitor:
         if pyudev is not None and self.detector.context is not None:
             try:
                 monitor = pyudev.Monitor.from_netlink(self.detector.context)
-                monitor.filter_by(subsystem="block", device_type="disk")
                 self._observer = pyudev.MonitorObserver(
                     monitor, callback=self._on_udev_event, name="usb-guardian-udev-monitor"
                 )
                 self._observer.daemon = True
                 self._observer.start()
+                # Also run lightweight mount/state sync thread so post-authorization mounts
+                # (which happen via udisks2 after udev block add) trigger auto-scan promptly
+                self._poll_thread = threading.Thread(
+                    target=self._poll_loop, name="usb-guardian-linux-mount-sync", daemon=True
+                )
+                self._poll_thread.start()
                 self.running = True
-                self.mode = "netlink_udev"
-                logger.info("Started Linux USB monitor using pyudev netlink observer.")
+                self.mode = "netlink_udev+mount_sync"
+                logger.info("Started Linux USB monitor (usb_device + block netlink + mount sync).")
                 return
             except Exception as exc:
                 logger.warning(
@@ -87,47 +105,51 @@ class LinuxUSBMonitor:
         self.mode = "stopped"
 
     def _on_udev_event(self, device: Any) -> None:
-        action = getattr(device, "action", None)
-        if action not in ("add", "remove", "change"):
+        subsystem = getattr(device, "subsystem", None)
+        devtype = getattr(device, "device_type", None) or device.get("DEVTYPE")
+        if subsystem == "usb" and devtype != "usb_device":
             return
-        if device.get("ID_BUS") != "usb" and action != "remove":
+        if subsystem == "block" and devtype not in ("disk", "partition"):
+            return
+        if subsystem not in ("usb", "block"):
             return
 
-        if action == "add":
-            for dev_info in self.detector.get_connected_devices():
-                if dev_info.get("device_node") == getattr(device, "device_node", None):
-                    self._known_nodes[dev_info["device_node"]] = dev_info
-                    self.callback("add", dev_info)
-                    return
+        action = getattr(device, "action", None)
+        if action in ("add", "change", "bind"):
+            self._reconcile_snapshot()
         elif action == "remove":
-            node = getattr(device, "device_node", "") or ""
-            previous = self._known_nodes.pop(node, None)
-            payload = previous or {
-                "device_node": node,
-                "vendor_id": device.get("ID_VENDOR_ID") or "",
-                "product_id": device.get("ID_MODEL_ID") or "",
-                "serial": device.get("ID_SERIAL_SHORT") or "",
-                "platform": "linux",
-                "source": "hardware",
-            }
-            self.callback("remove", payload)
+            self._reconcile_snapshot()
 
     def _poll_loop(self) -> None:
         while not self._stop_event.is_set():
             try:
-                current = {
-                    d["device_node"]: d
-                    for d in self.detector.get_connected_devices()
-                    if d.get("device_node")
-                }
-                for node, info in current.items():
-                    if node not in self._known_nodes:
-                        self._known_nodes[node] = info
-                        self.callback("add", info)
-                for node in list(self._known_nodes.keys()):
-                    if node not in current:
-                        removed = self._known_nodes.pop(node)
-                        self.callback("remove", removed)
+                self._reconcile_snapshot()
             except Exception as exc:
-                logger.debug("Linux USB polling cycle error: %s", exc)
+                logger.debug("Linux USB reconciliation error: %s", exc)
             self._stop_event.wait(self.poll_interval)
+
+    def _reconcile_snapshot(self) -> None:
+        with self._lock:
+            current_list = self.detector.get_connected_devices()
+            current_map = {
+                self._device_key(d): d for d in current_list if self._device_key(d)
+            }
+
+            for key, info in current_map.items():
+                prev = self._known_devices.get(key)
+                if prev is None:
+                    self._known_devices[key] = info
+                    self.callback("add", info)
+                elif (
+                    info.get("device_node") != prev.get("device_node")
+                    or info.get("mount_point") != prev.get("mount_point")
+                    or info.get("kernel_authorized") != prev.get("kernel_authorized")
+                ):
+                    # Device transitioned (e.g., authorized -> /dev/sdb created -> mounted!)
+                    self._known_devices[key] = info
+                    self.callback("add", info)
+
+            for key in list(self._known_devices.keys()):
+                if key not in current_map:
+                    removed = self._known_devices.pop(key)
+                    self.callback("remove", removed)

@@ -93,7 +93,7 @@ class Repository:
                     interface_classes=excluded.interface_classes,
                     device_node=excluded.device_node,
                     bus_port=excluded.bus_port,
-                    mount_point=CASE WHEN excluded.mount_point != '' THEN excluded.mount_point ELSE devices.mount_point END,
+                    mount_point=CASE WHEN excluded.source = 'hardware' THEN excluded.mount_point WHEN excluded.mount_point != '' THEN excluded.mount_point ELSE devices.mount_point END,
                     capacity_bytes=COALESCE(excluded.capacity_bytes, devices.capacity_bytes),
                     platform=excluded.platform,
                     source=excluded.source,

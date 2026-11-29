@@ -85,10 +85,15 @@
       <header class="topbar">
         <div class="topbar-status">
           <span class="badge badge-trusted">Default Deny Mode</span>
+          {% if runtime.enforcement_capabilities.pre_sdb_kernel_gate_active %}
+            <span class="badge badge-os" title="USBGuard or Linux sysfs authorized_default=0 blocks unknown pendrives BEFORE /dev/sdX creation.">
+              Pre-/dev/sdX Kernel Gate Active
+            </span>
+          {% endif %}
           {% if runtime.enforcement_capabilities.real_os_enforcement_ready %}
             <span class="badge badge-os">Kernel Enforcement Ready</span>
           {% else %}
-            <span class="badge badge-warning" title="Web server runs unprivileged by design; connect USBGuard or privileged helper for kernel bus blocking.">
+            <span class="badge badge-warning" title="Web server runs unprivileged by design; run sudo bash scripts/setup_linux_usbguard.sh --enable --user $USER for pre-/dev/sdb blocking.">
               DB Policy Mode (USBGuard/Helper Not Attached)
             </span>
           {% endif %}

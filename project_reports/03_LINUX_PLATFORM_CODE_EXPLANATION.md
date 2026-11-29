@@ -1,83 +1,58 @@
 # 03 — Linux Platform Adapter (`usb_guardian/platforms/linux/`) Code Explanation
 
-The Linux platform package implements USB mass-storage enumeration, real-time kernel event monitoring, `sysfs`/`procfs` inspection, and `USBGuard` / `sysfs` access-control enforcement on Kali Linux and Ubuntu.
+The Linux platform package implements **true 0-millisecond pre-`/dev/sdb` USB bus protection**, binary USB descriptor inspection, real-time kernel event monitoring, and `USBGuard` / `sysfs` access-control enforcement on Kali Linux and Ubuntu.
 
 ---
 
-## 1. `usb_guardian/platforms/linux/linux_device_info.py`
+## 1. Why Stopping Pendrives *Before* `/dev/sdb` Is Essential
 
-### Purpose
-Reads low-level Linux virtual filesystem attributes from `/sys/bus/usb/devices`, `/sys/class/block`, and `/proc/mounts` without spawning external shell commands.
+If an operating system allows `usb-storage` / `uas` drivers to bind and create `/dev/sdb` before checking authorization:
+- Desktop automounters (`udisks2` / GNOME / XFCE) immediately read partition tables, mount filesystems, and generate thumbnail previews — exposing the kernel and user space to corrupted filesystem exploits or autorun payloads.
+- Composite **BadUSB** devices (`03h` HID Keyboard + `08h` Mass Storage) can inject keystrokes within milliseconds of insertion.
+
+USB Guardian prevents `/dev/sdb` creation completely by locking newly inserted USB storage devices at **`authorized = 0`** on the Linux USB bus (`USBGuard` or `sysfs` `authorized_default = 0`) and inspecting raw binary USB descriptors before any storage driver loads.
+
+---
+
+## 2. `usb_guardian/platforms/linux/linux_device_info.py`
 
 ### Function-by-Function Explanation
-- **`read_sysfs_attr(path)`:** Safely reads a single-line kernel attribute file (such as `idVendor` or `bInterfaceClass`), catching `OSError` cleanly if a device is unplugged mid-read.
-- **`get_block_mounts(proc_mounts_path="/proc/mounts")`:** Parses active Linux mounts for `/dev/*` block devices and decodes octal space escapes (`\040` -> `" "`) so USB labels with spaces (e.g., `/media/kali/KINGSTON DRIVE`) resolve accurately.
-- **`find_mount_for_disk(device_node, mounts)`:** Matches either a whole-disk node (`/dev/sdb`) or any child partition (`/dev/sdb1`, `/dev/sdb2`) to its active filesystem mount directory.
-- **`get_block_capacity_bytes(device_name)`:** Reads `/sys/class/block/<dev>/size` (which Linux reports in 512-byte sectors) and multiplies by `512` to return exact byte capacity.
-- **`collect_usb_sysfs_details(usb_sys_path)`:**
-  - Inspects the parent `usb_device` directory (e.g., `/sys/bus/usb/devices/2-1`).
-  - Reads `authorized` (`"1"` or `"0"`), `idVendor`, `idProduct`, `manufacturer`, `product`, and `serial`.
-  - Iterates over all child interface subdirectories (`2-1:1.0`, `2-1:1.1`, etc.) and reads `bInterfaceClass` from each interface. This is how USB Guardian detects **composite BadUSB hardware** on Linux where interface `0` is `08` (Mass Storage) and interface `1` is `03` (HID Keyboard).
+- **`parse_usb_binary_descriptors(raw_bytes)`:**
+  - When a pendrive is held at `authorized = 0`, the Linux kernel has **not** created child sysfs interface folders (`2-1:1.0/bInterfaceClass`) or `/dev/sdb` yet.
+  - However, `/sys/bus/usb/devices/<port>/descriptors` is already populated and world-readable (`0444`).
+  - `parse_usb_binary_descriptors()` walks the USB 2.0/3.x Type-Length-Value (TLV) descriptor stream, extracting `bDeviceClass` from Device Descriptors (`0x01`) and `bInterfaceClass` (`byte[offset + 5]`) from every 9-byte Interface Descriptor (`0x04`).
+  - This identifies Mass Storage (`08`) and composite BadUSB (`03` + `08`) at `0 ms` while `/dev/sdb` does not even exist!
+- **`is_sysfs_default_deny_active()`:** Checks whether Linux USB root hubs (`usb1`, `usb2`, ...) have `authorized_default == "0"`.
+- **`get_block_mounts()` & `find_mount_for_disk()`:** Parses `/proc/mounts` (decoding `\040` space escapes) to map `/dev/sdb` or `/dev/sdb1` to its mounted directory once authorized.
+- **`get_block_capacity_bytes()`:** Multiplies `/sys/class/block/<dev>/size` sectors by `512`.
+- **`collect_usb_sysfs_details(usb_sys_path)`:** Combines sysfs string descriptors (`idVendor`, `idProduct`, `manufacturer`, `product`, `serial`, `authorized`), child interface directories, and binary `descriptors` TLV parsing.
 
 ---
 
-## 2. `usb_guardian/platforms/linux/usb_detector.py`
+## 3. `usb_guardian/platforms/linux/usb_detector.py`
 
-### Purpose
-Enumerates currently attached physical USB mass-storage disks using `pyudev` enriched with `linux_device_info.py`.
-
-### How `USBDetector` Works
-1. **Graceful Initialization (`__init__`):** Accepts an injected `context` (for unit testing) or creates `pyudev.Context()`, degrading cleanly to `None` on non-Linux hosts (`win32`) so cross-platform imports never fail.
-2. **Block Disk Enumeration (`get_connected_devices`):**
-   - Queries `self.context.list_devices(subsystem="block", DEVTYPE="disk")`.
-   - Filters `device.get("ID_BUS") == "usb"` so internal SATA/NVMe system drives (`/dev/nvme0n1`, `/dev/sda`) are strictly ignored.
-   - Walks up the udev device tree via `device.find_parent("usb", "usb_device")` to inspect the parent USB device in `sysfs`.
-   - Extracts interface classes from `sysfs` child interfaces or falls back to `_parse_udev_interfaces(device.get("ID_USB_INTERFACES"))` (which parses udev strings like `":080650:030101:"` into `["03", "08"]`).
-   - Returns normalized dictionaries tagged with `platform="linux"` and `source="hardware"`.
-3. **Standalone CLI (`if __name__ == "__main__":`):** Allows administrators and evaluators to run `python3 -m usb_guardian.platforms.linux.usb_detector` directly in a terminal to verify physical USB detection.
+### Three-Stage Pre-`/dev/sdb` + Post-Authorize Enumeration (`USBDetector.get_connected_devices`)
+1. **Stage 1 — Authorized Block Disks (`subsystem="block", DEVTYPE="disk"`):** Captures already-authorized USB drives that have a `/dev/sdX` node, capacity, and optional mount path (filtering `ID_BUS == "usb"` so internal NVMe/SATA drives are ignored).
+2. **Stage 2 — Pre-`/dev/sdb` Locked USB Devices (`subsystem="usb", DEVTYPE="usb_device"`):** Inspects USB bus ports not yet bound to a block disk. Uses `collect_usb_sysfs_details()` (including binary `descriptors`) to capture any port exposing class `"08"` (including `"03" + "08"` BadUSB drives) while ignoring pure `"03"` keyboards and `"09"` hubs. Sets `device_node=""`, `kernel_authorized=False`, `blocked_pre_sdb=True`.
+3. **Stage 3 — `USBGuard` Active Table Enrichment:** Queries `USBGuardManager.list_devices()` when `usbguard` is active to ensure blocked `"08"` storage devices appear even in minimal environments.
 
 ---
 
-## 3. `usb_guardian/platforms/linux/usb_monitor.py`
+## 4. `usb_guardian/platforms/linux/usb_monitor.py`
 
-### Purpose
-Monitors real-time USB disk plug (`add`) and unplug (`remove`) events in a daemon background thread.
-
-### Dual-Mode Resilience (`LinuxUSBMonitor`)
-- **Primary Mode (`netlink_udev`):** Binds `pyudev.Monitor.from_netlink(context)` filtered to `(subsystem="block", device_type="disk")` and starts an asynchronous `pyudev.MonitorObserver` thread for sub-millisecond kernel netlink notifications.
-- **Fallback Mode (`polling`):** In containerized or restricted environments where netlink sockets are unavailable, automatically falls back to lightweight snapshot diffing every `3.0` seconds, emitting `add` and `remove` callbacks whenever `/dev/sd*` USB nodes appear or disappear.
-
----
-
-## 4. `usb_guardian/platforms/linux/usbguard_manager.py`
-
-### Purpose
-Provides structured programmatic integration with the Linux **`USBGuard`** framework (`usbguard` CLI) for true pre-mount kernel USB authorization and blocking.
-
-### Key Methods & Regex Parsing
-- **Regex Rule Parser (`USBGUARD_LINE_RE`, `ID_TOKEN_RE`, `SERIAL_TOKEN_RE`, `PORT_TOKEN_RE`, `IFACE_TOKEN_RE`):** Parses `usbguard list-devices` lines such as:
-  ```text
-  4: block id 0951:1666 serial "KT9988" name "DataTraveler" via-port "2-1" with-interface 08:06:50
-  ```
-  into typed `USBGuardDeviceEntry` objects.
-- **`allow_device()` / `block_device()`:** Matches the target device's `VID:PID` + `serial` (or `via-port`) to its active `USBGuard` rule ID and executes `usbguard allow-device [-p] <id>` or `usbguard block-device [-p] <id>`.
-- **`generate_safe_baseline_rules()`:** Generates initial `/etc/usbguard/rules.conf` policy rules that:
-  1. Allow USB Hubs (`09:*:*`).
-  2. Allow pure HID keyboards/mice (`allow with-interface all-of { 03:*:* } !08:*:*`) so administrators **never lock out their own keyboard/mouse**.
-  3. Block composite HID + Mass Storage (`block with-interface all-of { 03:*:* 08:*:* }`).
-  4. Default-deny unknown Mass Storage (`block with-interface one-of { 08:*:* }`).
-- **`emergency_recover_input_devices()`:** Scans active `USBGuard` devices and immediately re-authorizes any blocked pure HID/Hub device (`03:` or `09:` without `08:`).
+### Dual-Subsystem Real-Time Reconciliation (`LinuxUSBMonitor`)
+- Watches **both `subsystem="usb"` (`usb_device`) and `subsystem="block"` (`disk` / `partition`)** via `pyudev.MonitorObserver` plus a lightweight mount-sync thread:
+  1. **On Plug-in (`0 ms`, `authorized=0`):** `usb_device` event fires -> `USBService` immediately displays the blocked pendrive on the dashboard and raises a Default-Deny / BadUSB alert (no `/dev/sdb` exists).
+  2. **On Admin Authorization:** Kernel binds `usb-storage` -> `/dev/sdb` and `/media/...` appear -> `_reconcile_snapshot()` detects the `device_node` / `mount_point` transition and fires `("add", info)` -> `USBService` **automatically scans the newly mounted pendrive** for malware!
+  3. **On Unplug:** Fires `("remove", info)` and marks the device `disconnected`.
 
 ---
 
-## 5. `usb_guardian/platforms/linux/usb_controller.py`
+## 5. `usbguard_manager.py`, `usb_controller.py` & `scripts/setup_linux_usbguard.sh`
 
-### Purpose
-Coordinates Linux USB allow/block enforcement while strictly honoring Rules 12 & 13 of the blueprint: **never claim a device is blocked at the OS level if it was only marked blocked in SQLite**.
-
-### Cascading Enforcement Chain in `LinuxUSBController`
-1. **Simulated Check:** If `device.source == "simulated"`, returns `EnforcementResult(enforced_at_os_level=False, mode="simulated_testbench")`.
-2. **Isolated Privileged Helper (`_invoke_helper`):** If `USB_GUARDIAN_PRIVILEGED_HELPER` is configured, invokes `scripts/privileged_enforcer.py` and returns `enforced_at_os_level=True, mode="os_privileged_helper"`.
-3. **USBGuard Daemon (`self.usbguard`):** If `usbguard` IPC is available, runs `allow_device` / `block_device` and returns `enforced_at_os_level=True, mode="os_usbguard"`.
-4. **Linux Kernel Sysfs Fallback (`_write_sysfs_authorized`):** Writes `"1\n"` or `"0\n"` to `/sys/bus/usb/devices/<bus_port>/authorized` if writable, returning `enforced_at_os_level=True, mode="os_linux_sysfs"`.
-5. **Honest Unprivileged Fallback:** If none of the OS channels are active/permitted, returns `EnforcementResult(success=False, enforced_at_os_level=False, mode="policy_only_unprivileged")` with a transparent warning message displayed on the dashboard.
+- **`USBGuardManager` (`usbguard_manager.py`):** Parses `usbguard list-devices` (including `name`, `serial`, `via-port`, and `with-interface`), executes `allow-device` / `block-device`, generates safe baseline rules preserving hubs (`09:*:*`) and pure HID keyboards (`03:*:* !08:*:*`), and provides `emergency_recover_input_devices()`.
+- **`LinuxUSBController` (`usb_controller.py`):** Cascades through `privileged_enforcer.py` -> `USBGuard` -> `sysfs` `/sys/bus/usb/devices/<port>/authorized`, verifying `authorized == 0` on pre-gated ports and honestly reporting `enforced_at_os_level: True/False`.
+- **`scripts/setup_linux_usbguard.sh`:** One-command Kali Linux / Ubuntu setup tool:
+  - `sudo bash scripts/setup_linux_usbguard.sh --enable --user $USER` (configures `USBGuard` pre-`/dev/sdb` policy + unprivileged IPC + isolated `sudoers` helper).
+  - `sudo bash scripts/setup_linux_usbguard.sh --enable-sysfs --user $USER` (zero-package fallback using native Linux `authorized_default=0` udev rules).
+  - `sudo bash scripts/setup_linux_usbguard.sh --disable` (instantly restores normal Linux USB automounting).

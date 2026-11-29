@@ -1,4 +1,4 @@
-"""Linux-specific sysfs and procfs helpers for USB device inspection."""
+"""Linux-specific sysfs, binary USB descriptor, and procfs helpers."""
 
 from __future__ import annotations
 
@@ -14,6 +14,69 @@ def read_sysfs_attr(path: Path) -> str:
     except OSError:
         pass
     return ""
+
+
+def parse_usb_binary_descriptors(raw_bytes: bytes) -> list[str]:
+    """Parse raw USB 2.0/3.x binary descriptors from ``/sys/bus/usb/devices/<port>/descriptors``.
+
+    Why this matters for Zero-Trust pre-``/dev/sdb`` blocking:
+    When a USB pendrive is held at ``authorized=0`` by ``USBGuard`` or kernel
+    ``authorized_default=0``, the Linux kernel has NOT bound ``usb-storage`` or
+    created child sysfs interface folders (``2-1:1.0``) or ``/dev/sdb`` yet.
+    However, the raw binary ``descriptors`` file is already populated and world-readable,
+    allowing USB Guardian to extract every ``bInterfaceClass`` (e.g., ``08`` Mass Storage
+    and ``03`` HID for BadUSB composite drives) before any storage driver loads.
+    """
+    if not raw_bytes:
+        return []
+
+    classes: set[str] = set()
+    offset = 0
+    total = len(raw_bytes)
+
+    while offset + 2 <= total:
+        b_length = raw_bytes[offset]
+        b_descriptor_type = raw_bytes[offset + 1]
+        if b_length < 2 or offset + b_length > total:
+            break
+
+        # Device Descriptor (0x01): bDeviceClass is at byte offset + 4
+        if b_descriptor_type == 0x01 and b_length >= 18:
+            dev_class = raw_bytes[offset + 4]
+            # 0x00 = defined at interface level, 0xef = miscellaneous multi-interface
+            if dev_class not in (0x00, 0xEF):
+                classes.add(f"{dev_class:02x}")
+
+        # Interface Descriptor (0x04): bInterfaceClass is at byte offset + 5
+        elif b_descriptor_type == 0x04 and b_length >= 9:
+            iface_class = raw_bytes[offset + 5]
+            classes.add(f"{iface_class:02x}")
+
+        offset += b_length
+
+    return sorted(classes)
+
+
+def is_sysfs_default_deny_active(
+    sysfs_usb_root: str | Path = "/sys/bus/usb/devices",
+) -> bool:
+    """Return True if Linux root hubs have ``authorized_default=0`` (pre-sdb bus gate)."""
+    root = Path(sysfs_usb_root)
+    if not root.exists():
+        return False
+    hubs_checked = 0
+    locked_hubs = 0
+    try:
+        for entry in root.iterdir():
+            if entry.name.startswith("usb"):
+                val = read_sysfs_attr(entry / "authorized_default")
+                if val in ("0", "1"):
+                    hubs_checked += 1
+                    if val == "0":
+                        locked_hubs += 1
+    except OSError:
+        return False
+    return hubs_checked > 0 and hubs_checked == locked_hubs
 
 
 def get_block_mounts(proc_mounts_path: str | Path = "/proc/mounts") -> dict[str, str]:
@@ -48,7 +111,9 @@ def find_mount_for_disk(device_node: str | None, mounts: dict[str, str] | None =
     return ""
 
 
-def get_block_capacity_bytes(device_name: str, sys_block_root: str | Path = "/sys/class/block") -> int | None:
+def get_block_capacity_bytes(
+    device_name: str, sys_block_root: str | Path = "/sys/class/block"
+) -> int | None:
     """Read block device size in 512-byte sectors from sysfs."""
     if not device_name:
         return None
@@ -62,7 +127,11 @@ def get_block_capacity_bytes(device_name: str, sys_block_root: str | Path = "/sy
 def collect_usb_sysfs_details(
     usb_sys_path: str | Path | None,
 ) -> dict[str, Any]:
-    """Extract USB bus-port, authorization flag, and child interface classes from sysfs."""
+    """Extract USB bus-port, authorization flag, and interface classes from sysfs.
+
+    Works both AFTER driver binding (via child ``<port>:1.0/bInterfaceClass`` folders)
+    and BEFORE ``/dev/sdb`` creation when ``authorized=0`` (via binary ``descriptors``).
+    """
     result: dict[str, Any] = {
         "bus_port": "",
         "authorized": None,
@@ -92,6 +161,10 @@ def collect_usb_sysfs_details(
     result["serial"] = read_sysfs_attr(sys_dir / "serial")
 
     classes: set[str] = set()
+    dev_class = read_sysfs_attr(sys_dir / "bDeviceClass").lower()
+    if len(dev_class) == 2 and dev_class not in ("00", "ef"):
+        classes.add(dev_class)
+
     try:
         for child in sys_dir.iterdir():
             if child.is_dir() and child.name.startswith(
@@ -102,6 +175,14 @@ def collect_usb_sysfs_details(
                     classes.add(iface_class)
     except OSError:
         pass
+
+    # Fallback/augmentation for authorized=0 devices where child interface dirs do not exist yet
+    desc_file = sys_dir / "descriptors"
+    if desc_file.exists():
+        try:
+            classes.update(parse_usb_binary_descriptors(desc_file.read_bytes()))
+        except OSError:
+            pass
 
     result["interface_classes"] = sorted(classes)
     return result

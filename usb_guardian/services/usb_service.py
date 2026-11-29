@@ -275,8 +275,31 @@ class USBService:
             fingerprint, enf.mode, enf.enforced_at_os_level
         )
 
+        # If a physical device was held pre-/dev/sdb (authorized=0) and just got unlocked at
+        # the OS kernel level, poll briefly so /dev/sdX creation & fast automounts are captured
+        if (
+            decision.allow_storage_access
+            and enf.enforced_at_os_level
+            and device.source == "hardware"
+            and not device.mount_point
+        ):
+            for _ in range(3):
+                time.sleep(0.35)
+                self.refresh_hardware_devices()
+                refreshed = self.repository.get_device(fingerprint)
+                if refreshed and refreshed.mount_point:
+                    device = refreshed
+                    break
+                if refreshed:
+                    device = refreshed
+
         scan_outcome = None
-        if decision.allow_storage_access and decision.requires_file_scan and device.mount_point:
+        if (
+            decision.allow_storage_access
+            and decision.requires_file_scan
+            and device.mount_point
+            and device.scan_status not in ("infected", "suspicious")
+        ):
             if Path(device.mount_point).exists():
                 scan_outcome = self.scanning_service.scan_device_storage(
                     fingerprint, device.mount_point, actor=actor

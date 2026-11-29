@@ -4,9 +4,21 @@ from __future__ import annotations
 
 import os
 import secrets
+import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
+
+
+def _default_privileged_helper_cmd() -> str:
+    """Auto-wire the isolated privileged helper on Linux once setup_linux_usbguard.sh has configured sudoers."""
+    explicit = os.environ.get("USB_GUARDIAN_PRIVILEGED_HELPER")
+    if explicit is not None:
+        return explicit
+    enforcer = BASE_DIR / "scripts" / "privileged_enforcer.py"
+    if sys.platform.startswith("linux") and Path("/etc/sudoers.d/usb-guardian").exists() and enforcer.exists():
+        return f"sudo -n {sys.executable} {enforcer}"
+    return ""
 
 
 class Config:
@@ -51,8 +63,8 @@ class Config:
         os.environ.get("USB_GUARDIAN_ENABLE_SIMULATION", "true").lower() == "true"
     )
 
-    # Isolated privileged helper command (optional sudoers / system service wrapper)
-    PRIVILEGED_HELPER_CMD = os.environ.get("USB_GUARDIAN_PRIVILEGED_HELPER", "")
+    # Isolated privileged helper command (auto-detected on Linux if sudoers helper is installed)
+    PRIVILEGED_HELPER_CMD = _default_privileged_helper_cmd()
 
     # Server settings
     HOST = os.environ.get("USB_GUARDIAN_HOST", "0.0.0.0")
@@ -72,6 +84,7 @@ class TestingConfig(Config):
 
     TESTING = True
     ENABLE_BACKGROUND_MONITOR = False
+    PRIVILEGED_HELPER_CMD = ""
     SECRET_KEY = "test-secret-key-usb-guardian"
 
 

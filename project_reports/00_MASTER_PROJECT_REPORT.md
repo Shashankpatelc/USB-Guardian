@@ -76,6 +76,7 @@ Every subsystem and source file in the repository is documented in detail across
 | **`06_DATABASE_AND_SERVICES_CODE_EXPLANATION.md`** | Complete SQLite 9-table schema, `models.py`, `repository.py`, and all 4 orchestration services in `usb_guardian/services/` (`USBService`, `ScanningService`, `NotificationService`, `ReportingService`) |
 | **`07_API_AND_FRONTEND_DASHBOARD_EXPLANATION.md`** | Complete REST API reference (including `/api/health`), constant-time session authentication, all 9 Jinja2 HTML templates (`templates/`), and all CSS/JS modules (`static/`, including offline SVG charts) |
 | **`08_TESTING_EVALUATION_AND_VIVA_GUIDE.md`** | Detailed walkthrough of all 29 `pytest` tests (`tests/`), performance & latency metrics, demo runbook, and 13 MCA Viva-Voce Q&A |
+| **`09_DASHBOARD_TERMS_AND_OPTIONS_GUIDE.md`** | Complete user & evaluator reference explaining every menu item, badge, hardware term (`VID:PID`, classes, SHA-256 fingerprint, pre-`/dev/sdX`), button, modal option, and all 11 policy settings in the web UI |
 
 ---
 

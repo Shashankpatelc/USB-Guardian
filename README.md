@@ -87,7 +87,7 @@ pytest -v
 python3 app.py
 ```
 
-### 2. Windows 11 Setup (PowerShell)
+### 3. Windows 11 Setup (PowerShell)
 
 ```powershell
 python -m venv .venv
@@ -98,7 +98,7 @@ pytest -v
 python app.py
 ```
 
-### 3. Administrator Sign-In
+### 4. Administrator Sign-In
 
 Configure credentials via environment variables before deployment:
 
@@ -114,6 +114,7 @@ export USB_GUARDIAN_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.toke
 
 ## Documentation
 
+- **[Dashboard Terms, Badges & Controls Guide (`09_DASHBOARD_TERMS_AND_OPTIONS_GUIDE.md`)](project_reports/09_DASHBOARD_TERMS_AND_OPTIONS_GUIDE.md)**
 - **[Complete Project Reports & Code Explanations (`project_reports/`)](project_reports/00_MASTER_PROJECT_REPORT.md)**
 - [System Architecture](docs/architecture.md)
 - [Database Design](docs/database_design.md)

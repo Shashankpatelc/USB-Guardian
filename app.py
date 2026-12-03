@@ -117,6 +117,7 @@ def create_app(config_object: type[Config] | dict[str, Any] | None = None) -> Fl
         repository=repository,
         trust_manager=trust_manager,
         reports_dir=app.config["REPORTS_DIR"],
+        security_engine=security_engine,
     )
     usb_service = USBService(
         repository=repository,

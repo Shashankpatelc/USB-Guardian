@@ -25,6 +25,7 @@ dist/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/*.pid
 data/simulated_mounts/
 logs/*.log
 logs/*.log.*

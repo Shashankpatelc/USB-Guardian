@@ -13,6 +13,10 @@ window.USBDevices = (function () {
     if (fpEl) fpEl.textContent = fingerprint.slice(0, 16) + "…";
     if (labelEl) labelEl.value = labelHint || "";
     if (modeEl) {
+      const permOpt = modeEl.querySelector('option[value="permanent"]');
+      if (permOpt) {
+        permOpt.disabled = !hasCompleteIdentity;
+      }
       modeEl.value = hasCompleteIdentity ? "permanent" : "temporary";
       toggleDurationField();
     }
@@ -42,7 +46,9 @@ window.USBDevices = (function () {
     if (!activeAuthFingerprint) return;
     const mode = document.getElementById("auth-device-mode").value;
     const label = document.getElementById("auth-device-label").value;
-    const duration = parseInt(document.getElementById("auth-device-duration").value || "60", 10);
+    const rawDuration = document.getElementById("auth-device-duration").value;
+    const parsedDuration = parseInt(rawDuration || "60", 10);
+    const duration = Number.isFinite(parsedDuration) ? parsedDuration : 60;
     const notes = document.getElementById("auth-device-notes").value;
 
     try {

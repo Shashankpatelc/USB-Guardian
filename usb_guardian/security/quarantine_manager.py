@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import uuid
 from pathlib import Path
 
@@ -49,7 +50,7 @@ class QuarantineManager:
 
         shutil.move(str(source), str(isolated_path))
         try:
-            os.chmod(isolated_path, 0o400)
+            os.chmod(isolated_path, stat.S_IREAD)
         except OSError:
             pass
 
@@ -86,6 +87,13 @@ class QuarantineManager:
             )
         return record
 
+    @staticmethod
+    def _manifest_path_for(qpath: Path) -> Path:
+        raw = str(qpath)
+        if raw.endswith(".quarantine"):
+            return Path(raw[: -len(".quarantine")] + ".manifest.json")
+        return qpath.with_suffix(".manifest.json")
+
     def restore_file(
         self,
         record_id: int,
@@ -106,10 +114,14 @@ class QuarantineManager:
         target.parent.mkdir(parents=True, exist_ok=True)
 
         try:
-            os.chmod(qpath, 0o600)
+            os.chmod(qpath, stat.S_IREAD | stat.S_IWRITE)
         except OSError:
             pass
         shutil.move(str(qpath), str(target))
+
+        manifest_candidate = self._manifest_path_for(qpath)
+        if manifest_candidate.exists():
+            manifest_candidate.unlink(missing_ok=True)
 
         self.repository.update_quarantined_file_status(record_id, "restored")
         if self.security_logger:
@@ -131,12 +143,12 @@ class QuarantineManager:
         qpath = Path(record.quarantine_path)
         if qpath.exists():
             try:
-                os.chmod(qpath, 0o600)
+                os.chmod(qpath, stat.S_IREAD | stat.S_IWRITE)
             except OSError:
                 pass
             qpath.unlink(missing_ok=True)
 
-        manifest_candidate = qpath.with_suffix(".manifest.json")
+        manifest_candidate = self._manifest_path_for(qpath)
         if manifest_candidate.exists():
             manifest_candidate.unlink(missing_ok=True)
 

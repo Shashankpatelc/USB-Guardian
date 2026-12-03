@@ -283,13 +283,13 @@ code, .mono {
   border: 1px solid rgba(56, 189, 248, 0.38);
 }
 
-.badge-unknown, .badge-warning, .badge-suspicious_scan {
+.badge-unknown, .badge-warning, .badge-suspicious_scan, .badge-in_progress {
   background: rgba(245, 158, 11, 0.16);
   color: #fcd34d;
   border: 1px solid rgba(245, 158, 11, 0.4);
 }
 
-.badge-blocked, .badge-suspicious, .badge-restricted, .badge-critical, .badge-high, .badge-infected {
+.badge-blocked, .badge-suspicious, .badge-restricted, .badge-critical, .badge-high, .badge-infected, .badge-error {
   background: rgba(239, 68, 68, 0.17);
   color: #fca5a5;
   border: 1px solid rgba(239, 68, 68, 0.42);

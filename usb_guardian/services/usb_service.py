@@ -20,7 +20,7 @@ from usb_guardian.security.alert_manager import AlertManager
 from usb_guardian.security.security_logger import SecurityLogger
 from usb_guardian.services.notification_service import NotificationService
 from usb_guardian.services.scanning_service import ScanningService
-from usb_guardian.utils.constants import get_eicar_test_bytes
+from usb_guardian.utils.constants import get_controlled_malware_test_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +98,16 @@ class USBService:
         results: list[dict[str, Any]] = []
 
         for raw in raw_devices:
-            outcome = self.process_device_arrival(raw)
+            identity = self.device_manager.identifier.identify(raw)
+            fp = self.device_manager.fingerprint_generator.generate(identity).fingerprint
+            prev = self.repository.get_device(fp)
+            is_unchanged_connected = (
+                prev is not None
+                and prev.connection_state == "connected"
+                and prev.device_node == identity.device_node
+                and prev.mount_point == identity.mount_point
+            )
+            outcome = self.process_device_arrival(raw, quiet_if_unchanged=is_unchanged_connected)
             active_fps.add(outcome["device"]["fingerprint"])
             results.append(outcome)
 
@@ -117,7 +126,9 @@ class USBService:
             )
         return results
 
-    def process_device_arrival(self, raw_info: dict[str, Any]) -> dict[str, Any]:
+    def process_device_arrival(
+        self, raw_info: dict[str, Any], quiet_if_unchanged: bool = False
+    ) -> dict[str, Any]:
         """Run full Zero-Trust pipeline for a newly detected or simulated USB device."""
         t0 = time.perf_counter()
         device, decision = self.security_engine.evaluate_raw_connection(raw_info)
@@ -136,64 +147,70 @@ class USBService:
         device.enforcement_mode = enf.mode
         device.enforced_at_os_level = enf.enforced_at_os_level
 
-        self.repository.add_device_event(
-            DeviceEventRecord(
-                fingerprint=device.fingerprint,
-                event_type="device_connected",
-                platform=device.platform,
-                device_node=device.device_node,
-                decision_action=decision.action,
-                enforcement_mode=enf.mode,
-                enforced_at_os_level=enf.enforced_at_os_level,
-                latency_ms=latency_ms,
-                details=f"{decision.reason} | {enf.message}",
+        if not quiet_if_unchanged:
+            self.repository.add_device_event(
+                DeviceEventRecord(
+                    fingerprint=device.fingerprint,
+                    event_type="device_connected",
+                    platform=device.platform,
+                    device_node=device.device_node,
+                    decision_action=decision.action,
+                    enforcement_mode=enf.mode,
+                    enforced_at_os_level=enf.enforced_at_os_level,
+                    latency_ms=latency_ms,
+                    details=f"{decision.reason} | {enf.message}",
+                )
             )
-        )
 
-        self.security_logger.log_event(
-            category="usb_arrival",
-            event=decision.action,
-            severity=decision.alert_severity,
-            fingerprint=device.fingerprint,
-            details={
-                "vid_pid": f"{device.vendor_id}:{device.product_id}",
-                "product": f"{device.manufacturer} {device.product}".strip(),
-                "source": device.source,
-                "trust_state": decision.trust_state,
-                "enforced_at_os_level": enf.enforced_at_os_level,
-                "enforcement_mode": enf.mode,
-                "latency_ms": latency_ms,
-            },
-        )
-
-        if decision.requires_alert:
-            label = (
-                f"{device.manufacturer} {device.product}".strip()
-                or f"USB {device.vendor_id}:{device.product_id}"
-            )
-            self.alert_manager.raise_alert(
-                alert_type=decision.alert_type,
-                severity=decision.alert_severity,
-                title=f"USB Access Denied: {label}",
-                description=f"{decision.reason} ({enf.message})",
-                fingerprint=device.fingerprint,
-            )
-            self.notification_service.notify(
-                title=f"USB Blocked: {label}",
-                message=decision.reason,
+            self.security_logger.log_event(
+                category="usb_arrival",
+                event=decision.action,
                 severity=decision.alert_severity,
                 fingerprint=device.fingerprint,
+                details={
+                    "vid_pid": f"{device.vendor_id}:{device.product_id}",
+                    "product": f"{device.manufacturer} {device.product}".strip(),
+                    "source": device.source,
+                    "trust_state": decision.trust_state,
+                    "enforced_at_os_level": enf.enforced_at_os_level,
+                    "enforcement_mode": enf.mode,
+                    "latency_ms": latency_ms,
+                },
             )
+
+            if decision.requires_alert:
+                label = (
+                    f"{device.manufacturer} {device.product}".strip()
+                    or f"USB {device.vendor_id}:{device.product_id}"
+                )
+                self.alert_manager.raise_alert(
+                    alert_type=decision.alert_type,
+                    severity=decision.alert_severity,
+                    title=f"USB Access Denied: {label}",
+                    description=f"{decision.reason} ({enf.message})",
+                    fingerprint=device.fingerprint,
+                )
+                self.notification_service.notify(
+                    title=f"USB Blocked: {label}",
+                    message=decision.reason,
+                    severity=decision.alert_severity,
+                    fingerprint=device.fingerprint,
+                )
 
         scan_outcome = None
-        if decision.allow_storage_access and decision.requires_file_scan and device.mount_point:
-            if Path(device.mount_point).exists():
-                scan_outcome = self.scanning_service.scan_device_storage(
-                    device.fingerprint, device.mount_point, actor="auto_policy"
-                )
-                refreshed = self.repository.get_device(device.fingerprint)
-                if refreshed:
-                    device = refreshed
+        should_scan = (
+            decision.allow_storage_access
+            and decision.requires_file_scan
+            and bool(device.mount_point)
+            and (not quiet_if_unchanged or device.scan_status == "not_scanned")
+        )
+        if should_scan and Path(device.mount_point).exists():
+            scan_outcome = self.scanning_service.scan_device_storage(
+                device.fingerprint, device.mount_point, actor="auto_policy"
+            )
+            refreshed = self.repository.get_device(device.fingerprint)
+            if refreshed:
+                device = refreshed
 
         self.event_manager.emit(
             "device_evaluated",
@@ -246,6 +263,20 @@ class USBService:
         actor: str = "admin",
         ip_address: str = "",
     ) -> dict[str, Any]:
+        device = self.repository.get_device(fingerprint)
+        if device is None:
+            raise LookupError(f"Device '{fingerprint}' not found.")
+
+        # Reject authorization upfront if hardware-level security rules hard-block this device
+        # (e.g., composite HID+Storage BadUSB, serial spoofing collision, or prohibited USB class)
+        pre_check = self.security_engine.evaluate_device(device)
+        if pre_check.alert_type in (
+            "composite_badusb_blocked",
+            "serial_spoofing_detected",
+            "disallowed_usb_class",
+        ):
+            raise ValueError(f"Cannot authorize device: {pre_check.reason}")
+
         trusted_rec = self.authorization_manager.authorize_device(
             fingerprint=fingerprint,
             mode=mode,
@@ -255,8 +286,6 @@ class USBService:
             actor=actor,
             ip_address=ip_address,
         )
-        device = self.repository.get_device(fingerprint)
-        assert device is not None
 
         # Clear previous file-level status if admin explicitly re-authorized after cleanup
         if device.scan_status in ("infected", "suspicious"):
@@ -275,8 +304,31 @@ class USBService:
             fingerprint, enf.mode, enf.enforced_at_os_level
         )
 
+        # If a physical device was held pre-/dev/sdb (authorized=0) and just got unlocked at
+        # the OS kernel level, poll briefly so /dev/sdX creation & fast automounts are captured
+        if (
+            decision.allow_storage_access
+            and enf.enforced_at_os_level
+            and device.source == "hardware"
+            and not device.mount_point
+        ):
+            for _ in range(3):
+                time.sleep(0.35)
+                self.refresh_hardware_devices()
+                refreshed = self.repository.get_device(fingerprint)
+                if refreshed and refreshed.mount_point:
+                    device = refreshed
+                    break
+                if refreshed:
+                    device = refreshed
+
         scan_outcome = None
-        if decision.allow_storage_access and decision.requires_file_scan and device.mount_point:
+        if (
+            decision.allow_storage_access
+            and decision.requires_file_scan
+            and device.mount_point
+            and device.scan_status not in ("infected", "suspicious")
+        ):
             if Path(device.mount_point).exists():
                 scan_outcome = self.scanning_service.scan_device_storage(
                     fingerprint, device.mount_point, actor=actor
@@ -300,6 +352,9 @@ class USBService:
         actor: str = "admin",
         ip_address: str = "",
     ) -> dict[str, Any]:
+        device = self.repository.get_device(fingerprint)
+        if device is None:
+            raise LookupError(f"Device '{fingerprint}' not found.")
         blocked_rec = self.authorization_manager.block_device(
             fingerprint=fingerprint,
             reason=reason,
@@ -307,8 +362,6 @@ class USBService:
             actor=actor,
             ip_address=ip_address,
         )
-        device = self.repository.get_device(fingerprint)
-        assert device is not None
         enf = self.platform_bundle.controller.block_device(device, permanent=True)
         self.repository.update_device_enforcement(
             fingerprint, enf.mode, enf.enforced_at_os_level
@@ -462,9 +515,12 @@ class USBService:
             inf_mount = self.sim_mounts_dir / "infected_usb_volume"
             inf_mount.mkdir(parents=True, exist_ok=True)
             (inf_mount / "readme_safe.txt").write_text(
-                "Harmless text file alongside controlled EICAR test files.\n", encoding="utf-8"
+                "Harmless text file alongside controlled malware simulation test files.\n",
+                encoding="utf-8",
             )
-            (inf_mount / "eicar_test.com").write_bytes(get_eicar_test_bytes())
+            (inf_mount / "simulated_malware_sample.com").write_bytes(
+                get_controlled_malware_test_bytes()
+            )
             (inf_mount / "autorun.inf").write_text(
                 "[autorun]\nopen=payload.exe\n", encoding="utf-8"
             )

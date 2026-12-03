@@ -107,6 +107,11 @@ def register_blueprints(app: Flask) -> None:
     from usb_guardian.api.report_routes import report_bp
     from usb_guardian.api.security_routes import security_bp
 
+    @app.get("/api/health")
+    def api_health() -> Any:
+        svc = current_app.extensions["usb_guardian"]["usb_service"]
+        return jsonify({"status": "ok", "runtime": svc.get_runtime_status()})
+
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(device_bp)

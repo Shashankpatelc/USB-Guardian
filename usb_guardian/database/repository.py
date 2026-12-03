@@ -66,13 +66,20 @@ class Repository:
 
         with self.db.connection() as conn:
             existing = conn.execute(
-                "SELECT first_seen, scan_status FROM devices WHERE fingerprint = ?",
+                "SELECT first_seen, scan_status, connection_state FROM devices WHERE fingerprint = ?",
                 (device.fingerprint,),
             ).fetchone()
 
             if existing:
                 first_seen = existing["first_seen"]
-                if device.scan_status == "not_scanned" and existing["scan_status"] != "not_scanned":
+                # Preserve scan_status ONLY while the device stays continuously connected;
+                # if it was unplugged ('disconnected') and re-inserted, reset to 'not_scanned'
+                # so its filesystem is scanned fresh upon reconnection!
+                if (
+                    existing["connection_state"] == "connected"
+                    and device.scan_status == "not_scanned"
+                    and existing["scan_status"] != "not_scanned"
+                ):
                     device.scan_status = existing["scan_status"]
 
             conn.execute(
@@ -93,7 +100,7 @@ class Repository:
                     interface_classes=excluded.interface_classes,
                     device_node=excluded.device_node,
                     bus_port=excluded.bus_port,
-                    mount_point=CASE WHEN excluded.mount_point != '' THEN excluded.mount_point ELSE devices.mount_point END,
+                    mount_point=CASE WHEN excluded.source = 'hardware' THEN excluded.mount_point WHEN excluded.mount_point != '' THEN excluded.mount_point ELSE devices.mount_point END,
                     capacity_bytes=COALESCE(excluded.capacity_bytes, devices.capacity_bytes),
                     platform=excluded.platform,
                     source=excluded.source,

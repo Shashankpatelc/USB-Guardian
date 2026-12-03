@@ -3,6 +3,8 @@
 import json
 import subprocess
 
+from pathlib import Path
+
 from usb_guardian.database.models import DeviceRecord
 from usb_guardian.platforms.windows.device_policy_manager import (
     WindowsDevicePolicyManager,
@@ -10,6 +12,7 @@ from usb_guardian.platforms.windows.device_policy_manager import (
 from usb_guardian.platforms.windows.usb_controller import WindowsUSBController
 from usb_guardian.platforms.windows.usb_detector import WindowsUSBDetector
 from usb_guardian.platforms.windows.windows_device_info import parse_windows_pnp_id
+from usb_guardian.security.malware_scanner import MalwareScanner
 from usb_guardian.utils.constants import (
     ENFORCEMENT_OS_WINDOWS_PNP,
     ENFORCEMENT_UNPRIVILEGED_POLICY_ONLY,
@@ -102,3 +105,23 @@ def test_windows_controller_distinguishes_pnp_success_from_access_denied():
     res_unpriv = ctrl_denied.block_device(dev)
     assert res_unpriv.enforced_at_os_level is False
     assert res_unpriv.mode == ENFORCEMENT_UNPRIVILEGED_POLICY_ONLY
+
+
+def test_windows_defender_kernel_block_error_is_recorded_as_malware(
+    tmp_path: Path, monkeypatch
+):
+    sample = tmp_path / "locked_by_defender.bin"
+    sample.write_bytes(b"placeholder")
+
+    def raise_virus_infected(*_args, **_kwargs):
+        err = OSError(22, "Operation did not complete because the file contains a virus")
+        err.winerror = 225  # type: ignore[attr-defined]
+        raise err
+
+    monkeypatch.setattr(Path, "open", raise_virus_infected)
+    scanner = MalwareScanner()
+    finding = scanner._check_static_signatures(sample)
+
+    assert finding is not None
+    assert finding.category == "malware"
+    assert finding.threat_name == "WindowsDefender.KernelBlocked.Malware"

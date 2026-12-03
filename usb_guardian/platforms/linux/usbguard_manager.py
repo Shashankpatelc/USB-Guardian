@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 CommandRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
@@ -15,8 +15,10 @@ USBGUARD_LINE_RE = re.compile(
 )
 ID_TOKEN_RE = re.compile(r"\bid\s+(?P<vid>[0-9a-fA-F]{4}):(?P<pid>[0-9a-fA-F]{4})\b")
 SERIAL_TOKEN_RE = re.compile(r'\bserial\s+"(?P<serial>[^"]*)"')
+NAME_TOKEN_RE = re.compile(r'\bname\s+"(?P<name>[^"]*)"')
 PORT_TOKEN_RE = re.compile(r'\bvia-port\s+"(?P<port>[^"]*)"')
 IFACE_TOKEN_RE = re.compile(r"\swith-interface\s+\{?(?P<ifaces>[^}]+)\}?")
+IFACE_CODE_RE = re.compile(r"\b([0-9a-fA-F]{2}):[0-9a-fA-F*]{2}:[0-9a-fA-F*]{2}\b")
 
 
 def _default_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -40,10 +42,12 @@ class USBGuardDeviceEntry:
     serial: str
     via_port: str
     raw_rule: str
+    name: str = ""
+    interface_classes: list[str] = field(default_factory=list)
 
 
 class USBGuardManager:
-    """Interfaces with the Linux ``usbguard`` daemon for real kernel-level USB control."""
+    """Interfaces with the Linux ``usbguard`` daemon for real pre-``/dev/sdb`` USB control."""
 
     def __init__(self, runner: CommandRunner | None = None):
         self.runner = runner or _default_runner
@@ -68,7 +72,13 @@ class USBGuardManager:
             body = match.group("body")
             id_match = ID_TOKEN_RE.search(body)
             serial_match = SERIAL_TOKEN_RE.search(body)
+            name_match = NAME_TOKEN_RE.search(body)
             port_match = PORT_TOKEN_RE.search(body)
+            iface_match = IFACE_TOKEN_RE.search(body)
+            iface_text = iface_match.group("ifaces") if iface_match else ""
+            iface_classes = sorted(
+                {m.group(1).lower() for m in IFACE_CODE_RE.finditer(iface_text)}
+            )
             entries.append(
                 USBGuardDeviceEntry(
                     rule_id=match.group("rule_id"),
@@ -78,6 +88,8 @@ class USBGuardManager:
                     serial=(serial_match.group("serial") if serial_match else ""),
                     via_port=(port_match.group("port") if port_match else ""),
                     raw_rule=body,
+                    name=(name_match.group("name") if name_match else ""),
+                    interface_classes=iface_classes,
                 )
             )
         return entries
@@ -119,7 +131,7 @@ class USBGuardManager:
         cmd.append(rule_id)
         res = self.runner(cmd)
         if res.returncode == 0:
-            return True, f"USBGuard allowed device id #{rule_id}."
+            return True, f"USBGuard allowed device id #{rule_id} (kernel will now bind storage driver)."
         return False, (res.stderr or res.stdout or "usbguard allow-device failed").strip()
 
     def block_device(
@@ -139,24 +151,24 @@ class USBGuardManager:
         cmd.append(rule_id)
         res = self.runner(cmd)
         if res.returncode == 0:
-            return True, f"USBGuard blocked device id #{rule_id}."
+            return True, f"USBGuard blocked device id #{rule_id} at USB bus (no /dev/sdX access)."
         return False, (res.stderr or res.stdout or "usbguard block-device failed").strip()
 
     def generate_safe_baseline_rules(self) -> list[str]:
         """Generate initial USBGuard rules keeping essential hubs & pure HID input working.
 
         Protects administrators from locking out their keyboard/mouse during initial setup
-        while enforcing Default Deny on Mass Storage (08h) and composite HID+Storage devices.
+        while blocking Mass Storage (08h) and composite HID+Storage BEFORE /dev/sdb exists.
         """
         rules = [
-            "# USB Guardian Safe Baseline Policy",
+            "# USB Guardian Safe Baseline Policy (/etc/usbguard/rules.conf)",
             "# 1. Allow internal/external USB Hubs",
             "allow with-interface equals { 09:*:* }",
             "# 2. Allow pure HID input devices (keyboards/mice) that do NOT expose Mass Storage",
             "allow with-interface all-of { 03:*:* } !08:*:*",
-            "# 3. Explicitly block composite HID + Mass Storage (BadUSB protection)",
+            "# 3. Explicitly block composite HID + Mass Storage (BadUSB protection) pre-/dev/sdb",
             "block with-interface all-of { 03:*:* 08:*:* }",
-            "# 4. Default-Deny unknown USB Mass Storage until authorized",
+            "# 4. Default-Deny unknown USB Mass Storage BEFORE usb-storage creates /dev/sdX",
             "block with-interface one-of { 08:*:* }",
         ]
         return rules
@@ -165,10 +177,10 @@ class USBGuardManager:
         """Re-authorize pure HID and USB Hub devices to recover from accidental input lockout."""
         recovered = 0
         for entry in self.list_devices():
-            iface_match = IFACE_TOKEN_RE.search(entry.raw_rule)
-            iface_text = iface_match.group("ifaces") if iface_match else ""
-            has_hid_or_hub = ("03:" in iface_text) or ("09:" in iface_text)
-            has_storage = "08:" in iface_text
+            has_hid_or_hub = ("03" in entry.interface_classes) or (
+                "09" in entry.interface_classes
+            )
+            has_storage = "08" in entry.interface_classes
             if entry.target != "allow" and has_hid_or_hub and not has_storage:
                 res = self.runner(["usbguard", "allow-device", entry.rule_id])
                 if res.returncode == 0:

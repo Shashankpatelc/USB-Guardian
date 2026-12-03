@@ -84,6 +84,11 @@ def test_serial_collision_across_different_vid_pid_is_blocked(core_stack):
     assert decision.allow_storage_access is False
     assert decision.alert_type == "serial_spoofing_detected"
 
+    # Regression check: evaluate_device(device) without risk_override must STILL catch serial spoofing!
+    recheck = engine.evaluate_device(_spoofed)
+    assert recheck.allow_storage_access is False
+    assert recheck.alert_type == "serial_spoofing_detected"
+
 
 def test_trusted_device_with_infected_files_is_restricted(core_stack):
     engine = core_stack["engine"]

@@ -12,6 +12,7 @@ from usb_guardian.platforms.linux.usb_controller import (
 )
 from usb_guardian.platforms.linux.usb_detector import USBDetector as LinuxUSBDetector
 from usb_guardian.platforms.linux.usb_monitor import LinuxUSBMonitor
+from usb_guardian.platforms.linux.usbguard_manager import USBGuardManager
 from usb_guardian.platforms.windows.usb_controller import WindowsUSBController
 from usb_guardian.platforms.windows.usb_detector import WindowsUSBDetector
 from usb_guardian.platforms.windows.usb_monitor import WindowsUSBMonitor
@@ -43,8 +44,11 @@ def get_platform_bundle(
             monitor_factory=lambda cb: WindowsUSBMonitor(callback=cb, detector=detector),
         )
 
-    detector = LinuxUSBDetector()
-    controller = LinuxUSBController(privileged_helper_cmd=privileged_helper_cmd)
+    usbguard = USBGuardManager()
+    detector = LinuxUSBDetector(usbguard=usbguard)
+    controller = LinuxUSBController(
+        usbguard=usbguard, privileged_helper_cmd=privileged_helper_cmd
+    )
     return PlatformBundle(
         platform_name="linux",
         detector=detector,
@@ -59,6 +63,7 @@ __all__ = [
     "LinuxUSBDetector",
     "LinuxUSBMonitor",
     "PlatformBundle",
+    "USBGuardManager",
     "WindowsUSBController",
     "WindowsUSBDetector",
     "WindowsUSBMonitor",

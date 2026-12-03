@@ -20,12 +20,14 @@ USB Guardian is a modular endpoint security platform designed to protect hosts a
 
 ```text
 USB-Guardian/
+├── start_linux.sh                # One-Click Linux Launcher (setup + pre-/dev/sdb gate + browser)
 ├── app.py                        # Flask application factory & server entry point
 ├── config.py                     # Environment configurations (Dev / Test / Prod)
 ├── pyproject.toml                # Package metadata & pytest configuration
 ├── requirements.txt              # Runtime & testing dependencies
 ├── scripts/
-│   └── privileged_enforcer.py    # Isolated root/sudoers helper for OS USB control
+│   ├── privileged_enforcer.py    # Isolated root/sudoers helper for OS USB control
+│   └── setup_linux_usbguard.sh   # Pre-/dev/sdb USBGuard & sysfs udev setup utility
 ├── usb_guardian/
 │   ├── core/                     # Identifier, Fingerprinting, Risk, Policy, Trust, Engine
 │   ├── platforms/
@@ -46,7 +48,29 @@ USB-Guardian/
 
 ## Quick Start
 
-### 1. Kali Linux / Ubuntu Setup
+### 1. One-Click Kali Linux / Ubuntu Launch (Recommended)
+
+Simply run **`./start_linux.sh`** (or double-click `start_linux.sh` / the auto-installed **USB Guardian** Desktop icon):
+
+```bash
+chmod +x start_linux.sh
+./start_linux.sh
+```
+
+What `./start_linux.sh` does automatically in one click:
+1. Creates `.venv` and installs `requirements.txt` if not already set up.
+2. Configures **0 ms Pre-`/dev/sdb` Kernel USB Protection** (`USBGuard` if installed, or native Linux `sysfs` `authorized_default=0` fallback) + the isolated `sudoers` helper (asks for password **once** on first setup only, while keeping Flask running unprivileged).
+3. Installs a clickable **USB Guardian** icon in your Applications menu & `~/Desktop`.
+4. Starts the USB Guardian server & real-time USB monitor, **opens `http://127.0.0.1:5000` in your browser automatically**, and keeps monitoring continuously!
+
+Useful lifecycle commands:
+```bash
+./start_linux.sh --background     # Run continuously in background & open browser
+./start_linux.sh --stop           # Stop background USB Guardian server
+./start_linux.sh --disable-guard  # Stop server & restore normal Linux USB automounting
+```
+
+### 2. Manual Kali Linux / Ubuntu Setup
 
 ```bash
 python3 -m venv .venv
@@ -63,7 +87,7 @@ pytest -v
 python3 app.py
 ```
 
-### 2. Windows 11 Setup (PowerShell)
+### 3. Windows 11 Setup (PowerShell)
 
 ```powershell
 python -m venv .venv
@@ -74,7 +98,7 @@ pytest -v
 python app.py
 ```
 
-### 3. Administrator Sign-In
+### 4. Administrator Sign-In
 
 Configure credentials via environment variables before deployment:
 
@@ -90,6 +114,8 @@ export USB_GUARDIAN_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.toke
 
 ## Documentation
 
+- **[Dashboard Terms, Badges & Controls Guide (`09_DASHBOARD_TERMS_AND_OPTIONS_GUIDE.md`)](project_reports/09_DASHBOARD_TERMS_AND_OPTIONS_GUIDE.md)**
+- **[Complete Project Reports & Code Explanations (`project_reports/`)](project_reports/00_MASTER_PROJECT_REPORT.md)**
 - [System Architecture](docs/architecture.md)
 - [Database Design](docs/database_design.md)
 - [Zero-Trust Security Policy](docs/security_policy.md)

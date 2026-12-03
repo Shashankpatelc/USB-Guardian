@@ -55,7 +55,12 @@
               VID:PID {{ d.vendor_id }}:{{ d.product_id }} · SN: {{ d.serial or 'MISSING' }}
             </div>
             <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">
-              Node: <code>{{ d.device_node or 'n/a' }}</code> · Mount: <code>{{ d.mount_point or 'unmounted' }}</code> · {{ d.capacity_bytes | human_bytes }}
+              {% if not d.device_node and d.source == 'hardware' and d.enforced_at_os_level %}
+                Node: <code style="color:#6ee7b7;">Blocked Pre-/dev/sdX (Port {{ d.bus_port or 'usb' }})</code>
+              {% else %}
+                Node: <code>{{ d.device_node or 'n/a' }}</code>
+              {% endif %}
+              · Mount: <code>{{ d.mount_point or 'unmounted' }}</code> · {{ d.capacity_bytes | human_bytes }}
             </div>
           </td>
           <td>

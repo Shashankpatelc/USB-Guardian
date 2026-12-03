@@ -21,11 +21,18 @@ class ReportingService:
         repository: Repository,
         trust_manager: TrustManager,
         reports_dir: str | Path,
+        security_engine: Any | None = None,
     ):
         self.repository = repository
         self.trust_manager = trust_manager
         self.reports_dir = Path(reports_dir)
         self.reports_dir.mkdir(parents=True, exist_ok=True)
+        self.security_engine = security_engine
+
+    def _resolve_device_trust_state(self, dev: Any) -> str:
+        if self.security_engine is not None:
+            return str(self.security_engine.evaluate_device(dev).trust_state)
+        return str(self.trust_manager.evaluate_trust(dev.fingerprint).state)
 
     def build_analytics_snapshot(self) -> dict[str, Any]:
         devices = self.repository.list_devices()
@@ -43,6 +50,7 @@ class ReportingService:
             "temporarily_authorized": 0,
             "restricted": 0,
             "blocked": 0,
+            "suspicious": 0,
             "unknown": 0,
         }
         risk_counts = {"low": 0, "medium": 0, "high": 0, "critical": 0}
@@ -50,8 +58,8 @@ class ReportingService:
         os_enforced_count = 0
 
         for dev in devices:
-            eval_res = self.trust_manager.evaluate_trust(dev.fingerprint)
-            trust_counts[eval_res.state] = trust_counts.get(eval_res.state, 0) + 1
+            t_state = self._resolve_device_trust_state(dev)
+            trust_counts[t_state] = trust_counts.get(t_state, 0) + 1
             risk_counts[dev.risk_level] = risk_counts.get(dev.risk_level, 0) + 1
             platform_counts[dev.platform] = platform_counts.get(dev.platform, 0) + 1
             if dev.enforced_at_os_level:
@@ -143,7 +151,7 @@ class ReportingService:
                 ]
             )
             for dev in devices:
-                trust_state = self.trust_manager.evaluate_trust(dev.fingerprint).state
+                trust_state = self._resolve_device_trust_state(dev)
                 writer.writerow(
                     [
                         dev.fingerprint,

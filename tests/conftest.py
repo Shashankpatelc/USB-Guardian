@@ -74,3 +74,4 @@ def app_client(tmp_path: Path):
     )
     with app.test_client() as client:
         yield client, app
+    app.extensions["usb_guardian"]["security_logger"].close()

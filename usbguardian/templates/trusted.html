@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Trusted Devices{% endblock %}
+{% block heading %}Trusted Devices{% endblock %}
+{% block subtitle %}Permanent trust and time-limited authorizations. Blocklist entries live on their own page.{% endblock %}
+
+{% block content %}
+<div class="stat-grid">
+  <article class="stat"><span class="stat-label">Permanent</span><span class="stat-value">{{ counts.trusted }}</span></article>
+  <article class="stat"><span class="stat-label">Temporary</span><span class="stat-value">{{ counts.temporary }}</span></article>
+  <article class="stat"><span class="stat-label">Blocked</span><span class="stat-value">{{ counts.blocked }}</span></article>
+  <article class="stat"><span class="stat-label">Pending</span><span class="stat-value">{{ counts.pending }}</span></article>
+</div>
+
+<section class="card">
+  <header class="card-head"><h2>Permanent trust</h2><span class="muted">identity must be complete</span></header>
+  {% if trusted %}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Device</th><th>Identity</th><th>Label</th><th>Granted</th><th>By</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for item in trusted %}
+      <tr>
+        <td>
+          <a class="strong" href="{{ url_for('pages.device_detail', fingerprint=item.fingerprint) }}">
+            {{ (item.device and item.device.product) or item.last_device_name or 'Unknown device' }}
+          </a>
+          <div class="mono tiny">{{ item.fingerprint }}</div>
+        </td>
+        <td class="mono small">{{ item.vendor_id }}:{{ item.product_id }}{% if item.serial %}<br>{{ item.serial }}{% endif %}</td>
+        <td>{{ item.label or '—' }}</td>
+        <td class="small">{{ item.granted_at }}</td>
+        <td class="small">{{ item.granted_by }}</td>
+        <td>
+          <button class="btn btn-sm btn-ghost" data-action="revoke" data-fp="{{ item.fingerprint }}">Revoke</button>
+          <button class="btn btn-sm btn-danger" data-action="block" data-fp="{{ item.fingerprint }}">Revoke &amp; block</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No permanently trusted devices. Trust a device from the <a href="{{ url_for('pages.devices') }}">USB Devices</a> page.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Active temporary authorizations</h2></header>
+  {% if temporary %}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Device</th><th>Identity</th><th>Expires</th><th>Granted by</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for item in temporary %}
+      <tr>
+        <td>
+          <a class="strong" href="{{ url_for('pages.device_detail', fingerprint=item.fingerprint) }}">
+            {{ (item.device and item.device.product) or item.last_device_name or 'Unknown device' }}
+          </a>
+          <div class="mono tiny">{{ item.fingerprint }}</div>
+        </td>
+        <td class="mono small">{{ item.vendor_id }}:{{ item.product_id }}{% if item.serial %}<br>{{ item.serial }}{% endif %}</td>
+        <td class="small">{{ item.expires_at }}<div class="tiny muted">granted {{ item.granted_at }}</div></td>
+        <td class="small">{{ item.granted_by }}</td>
+        <td>
+          <button class="btn btn-sm btn-ghost" data-action="revoke" data-fp="{{ item.fingerprint }}">Revoke now</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No active temporary authorizations.</p>
+  {% endif %}
+  <p class="hint">
+    Expiry is enforced by USB Guardian when a device is re-evaluated and by a periodic sweep. USBGuard itself has no
+    expiry concept, so an authorization given directly to USBGuard persists until something changes it.
+  </p>
+</section>
+{% endblock %}

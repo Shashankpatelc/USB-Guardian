@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{% block title %}Dashboard{% endblock %} · {{ app_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+</head>
+<body data-page="{{ request.endpoint }}">
+<div class="layout">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </span>
+      <div>
+        <strong>USB Guardian</strong>
+        <small>v{{ app_version }}</small>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="Main">
+      <a href="{{ url_for('pages.overview') }}" class="{{ 'active' if nav_active == 'pages.overview' }}">Overview</a>
+      <a href="{{ url_for('pages.devices') }}" class="{{ 'active' if nav_active in ['pages.devices', 'pages.device_detail'] }}">USB Devices</a>
+      <a href="{{ url_for('pages.trusted') }}" class="{{ 'active' if nav_active == 'pages.trusted' }}">Trusted Devices</a>
+      <a href="{{ url_for('pages.blocked') }}" class="{{ 'active' if nav_active == 'pages.blocked' }}">Blocked Devices</a>
+      <a href="{{ url_for('pages.alerts') }}" class="{{ 'active' if nav_active == 'pages.alerts' }}">Security Alerts</a>
+      <a href="{{ url_for('pages.scans') }}" class="{{ 'active' if nav_active == 'pages.scans' }}">Scans &amp; Quarantine</a>
+      <a href="{{ url_for('pages.policy') }}" class="{{ 'active' if nav_active == 'pages.policy' }}">Security Policies</a>
+      <a href="{{ url_for('pages.reports') }}" class="{{ 'active' if nav_active == 'pages.reports' }}">Reports</a>
+      <a href="{{ url_for('pages.security_settings') }}" class="{{ 'active' if nav_active == 'pages.security_settings' }}">Account</a>
+    </nav>
+
+    <div class="sidebar-foot">
+      {% set level = enforcement_level %}
+      <div class="enforcement-chip {{ 'is-enforced' if level in ['usbguard', 'sysfs'] else 'is-advisory' }}" title="{{ enforcement_explanation }}">
+        <span class="dot"></span>
+        {% if level in ['usbguard', 'sysfs'] %}OS enforcement: {{ level }}{% else %}Database-only policy{% endif %}
+      </div>
+      <div class="monitor-chip">
+        <span class="dot {{ 'live' if monitor_status.running else 'idle' }}"></span>
+        Monitor {{ 'running' if monitor_status.running else 'stopped' }}
+        {% if monitor_status.simulated %}<span class="badge badge-warn">simulated</span>{% endif %}
+      </div>
+      {% if admin %}
+      <form method="post" action="{{ url_for('pages.logout') }}" class="logout-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <span class="who">{{ admin }}</span>
+        <button type="submit" class="btn btn-ghost btn-sm">Sign out</button>
+      </form>
+      {% endif %}
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="menu-btn" id="menu-btn" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <div>
+        <h1>{% block heading %}{% endblock %}</h1>
+        <p class="subtitle">{% block subtitle %}{% endblock %}</p>
+      </div>
+      <div class="topbar-actions">{% block actions %}{% endblock %}</div>
+    </header>
+
+    <div id="flash" class="flash" role="status" aria-live="polite" hidden></div>
+
+    <main>
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="footer">
+      <p>
+        Identifiers are descriptive, not cryptographic proof of identity.
+        A clean scan does not guarantee a device is safe.
+        {% if enforcement_level not in ['usbguard', 'sysfs'] %}
+        <strong>Policy decisions are database-only on this host.</strong>
+        {% endif %}
+      </p>
+    </footer>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

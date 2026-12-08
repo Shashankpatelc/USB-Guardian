@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Security Alerts{% endblock %}
+{% block heading %}Security Alerts{% endblock %}
+{% block subtitle %}Every alert is a human-review item. Acknowledging means "seen"; resolving means "dealt with".{% endblock %}
+
+{% block content %}
+<nav class="tabs" aria-label="Alert status">
+  {% for key, label in [('open','Open'), ('acknowledged','Acknowledged'), ('resolved','Resolved'), ('all','All')] %}
+  <a href="{{ url_for('pages.alerts', status=key) }}" class="{{ 'active' if status == key }}">{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if not alerts %}
+<section class="card empty-state">
+  <h2>No {{ status }} alerts</h2>
+  <p>Nothing needs attention in this view.</p>
+</section>
+{% else %}
+{% for alert in alerts %}
+<section class="card alert-card sev-border-{{ alert.severity.value }}" data-alert="{{ alert.id }}">
+  <header class="card-head">
+    <div class="head-left">
+      <span class="badge badge-{{ alert.severity.value }}">{{ alert.severity.value }}</span>
+      <h2>{{ alert.title }}</h2>
+    </div>
+    <span class="badge badge-quiet">{{ alert.status.value }}</span>
+  </header>
+  <p>{{ alert.message }}</p>
+  <dl class="kv compact">
+    <dt>Raised</dt><dd>{{ alert.created_at }}</dd>
+    <dt>Kind</dt><dd><code>{{ alert.kind }}</code></dd>
+    {% if alert.device_name %}<dt>Device</dt><dd>{{ alert.device_name }}</dd>{% endif %}
+    {% if alert.fingerprint %}
+    <dt>Fingerprint</dt>
+    <dd><a class="mono tiny" href="{{ url_for('pages.device_detail', fingerprint=alert.fingerprint) }}">{{ alert.fingerprint }}</a></dd>
+    {% endif %}
+    {% if alert.acknowledged_at %}<dt>Acknowledged</dt><dd>{{ alert.acknowledged_at }} by {{ alert.acknowledged_by }}</dd>{% endif %}
+    {% if alert.resolved_at %}<dt>Resolved</dt><dd>{{ alert.resolved_at }} by {{ alert.resolved_by }}{% if alert.resolution_note %} — {{ alert.resolution_note }}{% endif %}</dd>{% endif %}
+  </dl>
+  <div class="action-bar">
+    {% if alert.status.value == 'open' %}
+    <button class="btn btn-sm" data-alert-action="acknowledge" data-alert-id="{{ alert.id }}">Acknowledge</button>
+    {% endif %}
+    {% if alert.status.value != 'resolved' %}
+    <label class="inline grow">
+      <span>Resolution note</span>
+      <input type="text" data-alert-note="{{ alert.id }}" maxlength="512" placeholder="what you did about it">
+    </label>
+    <button class="btn btn-sm btn-primary" data-alert-action="resolve" data-alert-id="{{ alert.id }}">Resolve</button>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+{% endif %}
+
+<section class="card">
+  <header class="card-head"><h2>Severity meanings</h2></header>
+  <dl class="glossary">
+    <dt><span class="badge badge-info">info</span></dt><dd>Normal activity worth recording.</dd>
+    <dt><span class="badge badge-low">low</span></dt><dd>Minor anomaly, such as a scan that could not run.</dd>
+    <dt><span class="badge badge-medium">medium</span></dt><dd>Identity weakness (missing/generic serial, serial collision) or a failed scan.</dd>
+    <dt><span class="badge badge-high">high</span></dt><dd>Malware detected, or a composite HID+storage device.</dd>
+    <dt><span class="badge badge-critical">critical</span></dt><dd>Multiple detections on one device. Treat the hardware as compromised until reviewed.</dd>
+  </dl>
+</section>
+{% endblock %}

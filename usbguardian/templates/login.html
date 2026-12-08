@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ 'Set up administrator' if setup else 'Sign in' }} · USB Guardian</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+</head>
+<body class="auth-body">
+<main class="auth-card">
+  <div class="auth-brand">
+    <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3z"/>
+      <path d="M9 12l2 2 4-4"/>
+    </svg>
+    <div>
+      <h1>USB Guardian</h1>
+      <p>Zero-trust USB monitoring for Linux</p>
+    </div>
+  </div>
+
+  {% if setup %}
+  <p class="notice notice-info">
+    No administrator account exists yet. Create one now. There are no default credentials:
+    this password is stored as a salted PBKDF2-SHA256 hash and is never sent anywhere.
+  </p>
+  {% endif %}
+
+  {% if error %}
+  <div class="notice notice-error" role="alert">{{ error }}</div>
+  {% endif %}
+  {% if problems %}
+  <ul class="problems">{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <form method="post" class="stack" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label>
+      <span>Administrator name</span>
+      <input name="username" type="text" required minlength="3" maxlength="32"
+             pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,31}" autofocus autocomplete="username">
+    </label>
+    <label>
+      <span>Password</span>
+      <input name="password" type="password" required autocomplete="{{ 'new-password' if setup else 'current-password' }}">
+    </label>
+    {% if setup %}
+    <label>
+      <span>Confirm password</span>
+      <input name="confirm" type="password" required autocomplete="new-password">
+    </label>
+    <p class="hint">At least 12 characters, combining three of: lowercase, uppercase, digits, symbols.</p>
+    {% endif %}
+    <button class="btn btn-primary btn-block" type="submit">{{ 'Create administrator' if setup else 'Sign in' }}</button>
+  </form>
+
+  <p class="auth-foot">
+    This dashboard is meant to be reached on <code>localhost</code>. It is not hardened for exposure to the internet.
+  </p>
+</main>
+</body>
+</html>

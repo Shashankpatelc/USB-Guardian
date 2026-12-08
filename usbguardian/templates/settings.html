@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Account{% endblock %}
+{% block heading %}Administrator Account{% endblock %}
+{% block subtitle %}Password and session security.{% endblock %}
+
+{% block content %}
+<div class="grid-2">
+  <section class="card">
+    <header class="card-head"><h2>Change password</h2></header>
+    <form id="password-form" class="stack">
+      <label><span>Current password</span><input type="password" name="current" required autocomplete="current-password"></label>
+      <label><span>New password</span><input type="password" name="new" required autocomplete="new-password"></label>
+      <label><span>Confirm new password</span><input type="password" name="confirm" required autocomplete="new-password"></label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Update password</button>
+        <span id="password-status" class="muted small"></span>
+      </div>
+    </form>
+    <h3>Password requirements</h3>
+    <ul class="problems">
+      {% for requirement in password_policy.requirements %}<li>{{ requirement }}</li>{% endfor %}
+    </ul>
+    <p class="hint">Storage: {{ password_policy.storage }}. There are no default credentials anywhere in the source.</p>
+  </section>
+
+  <section class="card">
+    <header class="card-head"><h2>Session security</h2></header>
+    <dl class="kv">
+      <dt>Session lifetime</dt><dd>{{ session_config.lifetime_minutes }} minutes (absolute)</dd>
+      <dt>Idle timeout</dt><dd>{{ session_config.idle_minutes }} minutes</dd>
+      <dt>Cookie</dt><dd><code>{{ session_config.cookie_name }}</code>, HttpOnly, SameSite=Strict{{ ', Secure' if session_config.cookie_secure }}</dd>
+      <dt>CSRF</dt><dd>Double-submit token required on every state-changing request</dd>
+      <dt>Failed login lockout</dt><dd>{{ session_config.max_failed_logins }} attempts, then {{ session_config.lockout_seconds }}s</dd>
+      <dt>Secret key</dt><dd>random, generated on first start, stored 0600 in the data directory</dd>
+    </dl>
+    <p class="hint">
+      Cookies are not marked Secure by default because the dashboard is served over plain HTTP on loopback. If you put it
+      behind a TLS reverse proxy, set <code>[session] cookie_secure = true</code> in <code>config.toml</code>.
+    </p>
+  </section>
+</div>
+
+<section class="card">
+  <header class="card-head"><h2>Privileges on this host</h2></header>
+  <div class="cap-grid">
+    <div class="cap {{ 'ok' if capabilities.get('helper_available') else 'muted' }}">
+      <h3>Privileged helper</h3>
+      <p>{% if capabilities.get('helper_available') %}Reachable. sysfs enforcement is possible.{% else %}Not reachable. sysfs enforcement is unavailable; USBGuard (if installed) or database-only policy applies.{% endif %}</p>
+    </div>
+    <div class="cap {{ 'ok' if not capabilities.get('is_root') else 'muted' }}">
+      <h3>Dashboard user</h3>
+      <p>{% if capabilities.get('is_root') %}Running as root — not recommended.{% else %}Unprivileged.{% endif %}</p>
+    </div>
+  </div>
+  <p class="hint">Set up privilege separation with <code>sudo scripts/install_helper.sh</code>. See <code>docs/ARCHITECTURE.md</code>.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Blocked Devices{% endblock %}
+{% block heading %}Blocked Devices{% endblock %}
+{% block subtitle %}An explicit blocklist always wins over trust and protected-device rules.{% endblock %}
+
+{% block content %}
+<section class="card">
+  <header class="card-head"><h2>Blocklist</h2></header>
+  {% if blocked %}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Device</th><th>Identity</th><th>Reason</th><th>Blocked at</th><th>By</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for item in blocked %}
+      <tr>
+        <td>
+          <a class="strong" href="{{ url_for('pages.device_detail', fingerprint=item.fingerprint) }}">
+            {{ (item.device and item.device.product) or item.last_device_name or 'Unknown device' }}
+          </a>
+          <div class="mono tiny">{{ item.fingerprint }}</div>
+        </td>
+        <td class="mono small">{{ item.vendor_id }}:{{ item.product_id }}{% if item.serial %}<br>{{ item.serial }}{% endif %}</td>
+        <td class="small">{{ item.notes or '—' }}</td>
+        <td class="small">{{ item.granted_at }}</td>
+        <td class="small">{{ item.granted_by }}</td>
+        <td>
+          <button class="btn btn-sm btn-ghost" data-action="unblock" data-fp="{{ item.fingerprint }}">Remove from blocklist</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">The blocklist is empty.</p>
+  {% endif %}
+  <p class="hint">
+    Removing a device from the blocklist makes it <em>untrusted</em>, never trusted. Blocking is enforced by USBGuard or the
+    sysfs helper when one is active; otherwise it is a database record only and the OS still exposes the device.
+  </p>
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>How blocking works</h2></header>
+  <dl class="glossary">
+    <dt>Pre-insertion denial</dt>
+    <dd>A deny rule already loaded in USBGuard stops authorisation as the device is enumerated, so no block-device node is created.
+        This only holds for rules that exist <em>before</em> insertion.</dd>
+    <dt>Reactive denial</dt>
+    <dd>Blocking a device that is already plugged in deauthorizes it; the kernel then unbinds the driver and the block node disappears.
+        There is a short window between insertion and that action — USB Guardian does not claim otherwise.</dd>
+    <dt>Database only</dt>
+    <dd>Without USBGuard or the privileged helper, blocking records intent. Any other software (or the user) can still mount the device.</dd>
+  </dl>
+</section>
+{% endblock %}

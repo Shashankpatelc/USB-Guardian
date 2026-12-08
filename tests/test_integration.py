@@ -243,3 +243,25 @@ def test_database_persists_across_app_instances(tmp_path):
     assert second.auth.has_admin()
     assert second.audit.list(limit=1)[0]["action"] == "manual_note"
     assert second.db.integrity_check() == "ok"
+
+
+def test_markdown_report_states_database_only_when_no_backend(tmp_path):
+    """Regression: the report used to print "Active enforcement: usbguard"
+    because it read the backend capability instead of the active level."""
+
+    from conftest import FakeResolver, build_config
+    from usbguardian.api.app import build_state, create_app
+    from usbguardian.linux.detector import SimulatedDetector
+
+    config = build_config(tmp_path, simulation=True, enforcement={"backend": "none"})
+    detector = SimulatedDetector(config.detector)
+    resolver = FakeResolver()
+    state = build_state(config, detector=detector, resolver=resolver)
+    create_app(config, state=state)  # wiring happens in the factory
+    assert state.device_service.enforcement_level.value == "none"
+    detector.inject(make_device())
+    report = state.report_service.build("full", actor="tester")
+    markdown = state.report_service.to_markdown(report)
+    assert "Active enforcement: **none**" in markdown
+    assert "database only" in markdown.lower()
+    assert "Active enforcement: **usbguard**" not in markdown

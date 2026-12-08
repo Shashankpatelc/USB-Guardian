@@ -166,14 +166,22 @@ class ReportService:
         lines.append(f"- Version: {report['application']['version']}")
         lines.append("")
         caps = report.get("capabilities") or {}
+        usbguard = caps.get("usbguard") or {}
+        sysfs = caps.get("sysfs") or {}
+        active = (report.get("summary") or {}).get("enforcement", {})
+        active_level = active.get("level", "unknown")
         lines.append("## Enforcement and tooling")
         lines.append("")
-        lines.append(f"- Active enforcement: **{(caps.get('usbguard') or {}).get('level', 'unknown')}**")
-        usbguard = caps.get("usbguard") or {}
-        lines.append(f"- USBGuard available: {'yes' if usbguard.get('available') else 'no'} — {usbguard.get('reason', '')}")
-        sysfs = caps.get("sysfs") or {}
-        lines.append(f"- sysfs helper available: {'yes' if sysfs.get('available') else 'no'}")
-        lines.append(f"- ClamAV: {'installed' if caps.get('clamav') else 'not installed'}")
+        if active_level in ("usbguard", "sysfs"):
+            lines.append(f"- Active enforcement: **{active_level}** — kernel-level changes are applied.")
+        else:
+            lines.append(
+                "- Active enforcement: **none** — decisions are recorded in the database only; "
+                "the operating system is not enforcing them."
+            )
+        lines.append(f"- USBGuard capability: {'available' if usbguard.get('available') else 'unavailable'} — {usbguard.get('reason', '')}")
+        lines.append(f"- sysfs helper capability: {'available' if sysfs.get('available') else 'unavailable'}")
+        lines.append(f"- ClamAV: {'installed' if caps.get('clamav') else 'not installed (built-in heuristics only)'}")
         lines.append("")
         summary = report["summary"]
         lines.append("## Summary")
@@ -181,7 +189,16 @@ class ReportService:
         lines.append(f"- Devices connected now: {summary['connected_total']}")
         lines.append(f"- Known devices: {summary['known_total']}")
         lines.append(f"- Denied by policy: {summary['denied']}")
-        lines.append(f"- Trusted / temporary / blocked: {summary['trusted']} / {summary['temporary']} / {summary['blocked']}")
+        trust_counts = report.get("trust_counts") or {}
+        lines.append(
+            "- Trust records (all known devices): "
+            f"{trust_counts.get('trusted', 0)} trusted, {trust_counts.get('temporary', 0)} temporary, "
+            f"{trust_counts.get('blocked', 0)} blocked"
+        )
+        lines.append(
+            f"- Among currently connected devices: {summary['trusted']} trusted, "
+            f"{summary['temporary']} temporary, {summary['blocked']} blocked"
+        )
         lines.append(f"- Open alerts: {report['alert_counts'].get('open', 0)}")
         lines.append(f"- Quarantined data: {report['quarantine_bytes_human']}")
         lines.append("")

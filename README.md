@@ -141,7 +141,7 @@ The dashboard never runs as root. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q          # 158 tests, ~13 s, no root, no hardware
+.venv/bin/python -m pytest -q          # 164 tests, ~13 s, no root, no hardware
 ./scripts/usbguardian.sh test          # same, via the launcher
 ```
 

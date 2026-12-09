@@ -9,6 +9,26 @@ quarantines what it finds, and records everything in an audit trail. It is
 explicit about the difference between a decision it *recorded* and a decision the
 kernel actually *enforces*.
 
+## Prove it works (no root, no hardware)
+
+```bash
+./scripts/usbguardian.sh selftest
+```
+
+It starts the real helper against a fixture sysfs tree, runs one untrusted USB
+stick and one keyboard through the real policy pipeline, then reads back the
+kernel attribute the OS actually uses:
+
+```
+  PASS  OS-level block applied: port 1-3 authorized=0 (expected 0)
+  PASS  keyboard untouched: port 1-4 authorized=1 (expected 1)
+RESULT: PASS — 10 checks; a denied device was blocked at the OS level
+```
+
+That is the enforcement path proven end to end as an ordinary user. It does not
+prove `/sys` on **your** machine is writable by your user — real blocking needs
+the helper installed (see [INSTALL.md](docs/INSTALL.md)) or USBGuard rules.
+
 ```
    ┌──────────────────────────── unprivileged ────────────────────────────┐
    │  Flask dashboard  ──  services  ──  policy engine  ──  SQLite         │
@@ -141,7 +161,7 @@ The dashboard never runs as root. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q          # 179 tests, ~11 s, no root, no hardware
+.venv/bin/python -m pytest -q          # 182 tests, ~12 s, no root, no hardware
 ./scripts/usbguardian.sh test          # same, via the launcher
 ```
 

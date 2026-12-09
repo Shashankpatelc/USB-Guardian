@@ -147,3 +147,68 @@ def test_usbguard_rule_building_never_accepts_rule_text(monkeypatch, sysfs_tree)
     assert helper.handle(
         {"action": "usbguard_apply", "params": {"vendor_id": "1234", "product_id": "0000", "decision": "allow-all"}}
     )["ok"] is False
+
+
+def test_dry_run_helper_never_reports_a_change_it_did_not_make(tmp_path):
+    """The helper used to return success in --dry-run without writing anything,
+    so the dashboard logged 'enforcement applied' while the device stayed
+    authorized. A dry-run helper must refuse, loudly."""
+
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from usbguardian_helper import Helper, HelperError
+
+    sysfs = tmp_path / "sys"
+    (sysfs / "1-3").mkdir(parents=True)
+    (sysfs / "1-3" / "authorized").write_text("1")
+
+    helper = Helper(sysfs_usb=str(sysfs), dry_run=True)
+    try:
+        helper.deauthorize("1-3")
+    except HelperError as exc:
+        assert "dry-run" in str(exc)
+    else:  # pragma: no cover - the point of the test
+        raise AssertionError("dry-run helper claimed a change it never made")
+    assert (sysfs / "1-3" / "authorized").read_text() == "1"
+
+
+def test_helper_writes_the_real_authorized_attribute(tmp_path):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from usbguardian_helper import Helper
+
+    sysfs = tmp_path / "sys"
+    (sysfs / "1-3").mkdir(parents=True)
+    (sysfs / "1-3" / "authorized").write_text("1")
+
+    helper = Helper(sysfs_usb=str(sysfs))  # live mode, fixture tree
+    result = helper.deauthorize("1-3")
+    assert result["ok"] is True and result["verified"] is True
+    assert (sysfs / "1-3" / "authorized").read_text() == "0"
+    helper.authorize("1-3")
+    assert (sysfs / "1-3" / "authorized").read_text() == "1"
+
+
+def test_selftest_command_passes_end_to_end():
+    """The acceptance test: real helper process, real pipeline, fixture sysfs."""
+
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-m", "usbguardian", "--base-dir", str(root), "selftest"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=str(root),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "RESULT: PASS" in result.stdout
+    assert "authorized=0" in result.stdout
+    assert "authorized=1" in result.stdout

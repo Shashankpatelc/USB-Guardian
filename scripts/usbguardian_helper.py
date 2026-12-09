@@ -88,7 +88,9 @@ class Helper:
     def _write_authorized(self, port: str, value: str) -> bool:
         path = self._authorized_file(port)
         if self.dry_run:
-            return True
+            # Reporting True here would let the dashboard claim a device was
+            # blocked when nothing was written. Refuse honestly instead.
+            raise HelperError("helper is in dry-run mode: no USB authorization change was made")
         try:
             with open(path, "w", encoding="ascii") as handle:
                 handle.write(value)
@@ -118,7 +120,11 @@ class Helper:
 
     def deauthorize(self, port: str) -> dict[str, Any]:
         verified = self._write_authorized(port, "0")
-        return {"ok": True, "verified": verified, "message": f"deauthorized port {port}" if verified else f"wrote 0 but could not verify port {port}"}
+        return {
+            "ok": True,
+            "verified": verified,
+            "message": f"deauthorized port {port}" if verified else f"wrote 0 but could not verify port {port}",
+        }
 
     def recover_all(self) -> dict[str, Any]:
         changed = 0
@@ -244,8 +250,8 @@ class Server(socketserver.ThreadingUnixStreamServer):
     allow_reuse_address = False
 
 
-def serve(socket_path: str, group: str, *, dry_run: bool) -> int:
-    helper = Helper(socket_path=socket_path, dry_run=dry_run)
+def serve(socket_path: str, group: str, *, dry_run: bool, sysfs_usb: str | None = None) -> int:
+    helper = Helper(socket_path=socket_path, dry_run=dry_run, sysfs_usb=sysfs_usb or SYSFS_USB)
     path = Path(socket_path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
     if path.exists() or path.is_socket():
@@ -295,6 +301,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--socket", default=DEFAULT_SOCKET)
     parser.add_argument("--group", default=DEFAULT_GROUP)
     parser.add_argument("--dry-run", action="store_true", help="never write to sysfs or run usbguard")
+    parser.add_argument(
+        "--sysfs-usb",
+        default=None,
+        help="USB sysfs directory (default /sys/bus/usb/devices); tests point this at a fixture tree",
+    )
     parser.add_argument("--request", help="one-shot: send a JSON request to stdout instead of serving")
     args = parser.parse_args(argv)
     if args.request:
@@ -303,13 +314,22 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             print("invalid JSON for --request", file=sys.stderr)
             return 2
-        helper = Helper(dry_run=args.dry_run, socket_path=args.socket)
+        helper = Helper(dry_run=args.dry_run, socket_path=args.socket, sysfs_usb=args.sysfs_usb or SYSFS_USB)
         print(json.dumps(helper.handle(payload)))
         return 0
-    if os.geteuid() != 0 and not args.dry_run:
-        print("The helper must run as root (or use --dry-run for testing).", file=sys.stderr)
+    # A custom --sysfs-usb tree is the documented escape hatch for proving the
+    # enforcement path as an ordinary user (fixture trees, CI, demos). It is NOT
+    # a privilege bypass: the helper still only ever writes <dir>/<port>/authorized
+    # for a port that validates and resolves inside that directory.
+    fixture_tree = bool(args.sysfs_usb and os.path.realpath(args.sysfs_usb) != os.path.realpath(SYSFS_USB))
+    if os.geteuid() != 0 and not args.dry_run and not fixture_tree:
+        print(
+            "The helper must run as root for the real /sys/bus/usb tree.\n"
+            "  For a fixture tree (testing/demo, no root needed): pass --sysfs-usb <dir>.",
+            file=sys.stderr,
+        )
         return 1
-    return serve(args.socket, args.group, dry_run=args.dry_run)
+    return serve(args.socket, args.group, dry_run=args.dry_run, sysfs_usb=args.sysfs_usb)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@
 #   ./scripts/usbguardian.sh restore   explain how to restore normal USB behaviour
 #
 # The dashboard always runs as *your* user. Privileged setup is never silent:
-# every escalation is explained and requires an explicit "yes".
+# every escalation is explained and requires an explicit "yes". Running the
+# launcher itself with sudo is refused (USBG_ALLOW_ROOT=1 overrides).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,6 +44,37 @@ confirm() {
   printf '%s [y/N] ' "$1"
   read -r answer || true
   case "${answer,,}" in y|yes) return 0 ;; *) return 1 ;; esac
+}
+
+refuse_root() {
+  # The dashboard stores quarantine files, session secrets and the SQLite
+  # database in the checkout. Running it as root makes all of those
+  # root-owned, lets a web bug run with full privileges, and is never needed:
+  # only the privileged helper does root work.
+  [ "$(id -u)" -eq 0 ] || return 0
+  if [ "${USBG_ALLOW_ROOT:-0}" = "1" ]; then
+    warn "Running as root because USBG_ALLOW_ROOT=1 was set. This is unsupported for daily use."
+    return 0
+  fi
+  fail "Do not run this launcher with sudo. The dashboard and monitor must run as your normal user."
+  cat >&2 <<'TXT'
+  Why: the dashboard writes data/ (database, quarantine, secret key) and
+  listens on a local port. As root, every file becomes root-owned and any flaw
+  in the web layer would execute with full privileges. USB Guardian does not
+  need that: only the small helper installed by scripts/install_helper.sh ever
+  runs as root, and it is started by systemd, not by this launcher.
+
+  Do this instead:
+      ./scripts/usbguardian.sh start
+  Installing the optional privileged helper is the only step that asks for
+  sudo, and the launcher asks you first.
+
+  If you already started it as root, stop it and fix the file ownership:
+      sudo pkill -f 'usbguardian .*serve' ; sudo rm -f data/run/usbguardian.pid
+      sudo chown -R "$USER:" data .venv config.toml 2>/dev/null || true
+  Override (not recommended) with: USBG_ALLOW_ROOT=1 ./scripts/usbguardian.sh start
+TXT
+  exit 1
 }
 
 check_platform() {
@@ -175,6 +207,7 @@ TXT
 }
 
 start_app() {
+  refuse_root
   check_platform
   ensure_python
   ensure_venv
@@ -299,9 +332,9 @@ case "${1:-start}" in
   stop)     stop_app ;;
   restart)  stop_app; start_app ;;
   status)   status_app ;;
-  setup)    ensure_venv; ensure_config; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" create-admin ) ;;
+  setup)    refuse_root; ensure_venv; ensure_config; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" create-admin ) ;;
   check)    ensure_venv; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" check ) ;;
-  simulate) ensure_venv; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" simulate ) ;;
+  simulate) refuse_root; ensure_venv; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" simulate ) ;;
   restore)  restore_app ;;
   test)     ensure_venv; ( cd "$ROOT_DIR" && USBG_TESTING=1 "$VENV_DIR/bin/python" -m pytest ) ;;
   *)

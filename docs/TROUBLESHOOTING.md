@@ -29,6 +29,28 @@ Check `python3 --version`. On older systems install a newer interpreter or set
 You set `USBG_CONFIG` to a path that does not exist. That is an error by design;
 unset it or create the file from `config.example.toml`.
 
+**"Do not run this launcher with sudo"**
+This is a deliberate guard. The dashboard, monitor and all data files must belong
+to your normal user; only the optional helper runs as root. Stop any root-owned
+instance and fix ownership:
+```bash
+sudo pkill -f 'usbguardian .*serve'
+sudo rm -f data/run/usbguardian.pid
+sudo chown -R "$USER": data .venv config.toml 2>/dev/null || true
+./scripts/usbguardian.sh start
+```
+`USBG_ALLOW_ROOT=1` overrides the guard, but no supported workflow needs it.
+
+**`TypeError: 'NoneType' object is not callable` in `enforcement.py`**
+This was a bug fixed in this version: the app passed `runner=None` when building
+the enforcement manager, which used to shadow the built-in runner, so any host
+with the `usbguard` binary installed crashed during capability probing (Kali,
+Python 3.14). `None` now means "use the built-in runner", and no capability probe
+can abort start-up: a failing probe degrades to "unavailable" with the reason
+shown in the dashboard. If you still see it, you are on an older checkout —
+`git log --oneline -1` should show the fix, and `.venv` must be recreated after
+dependency changes.
+
 **The dashboard starts and immediately exits**
 Read `data/logs/usbguardian.log`. Typical causes: invalid `config.toml` values
 (the message names the key and range), or a data directory that is not writable.

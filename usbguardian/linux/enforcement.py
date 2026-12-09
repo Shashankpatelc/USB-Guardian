@@ -145,14 +145,27 @@ class USBGuardBackend:
 
     level = EnforcementLevel.USBGUARD
 
-    def __init__(self, config: EnforcementConfig, runner=_run):
+    def __init__(self, config: EnforcementConfig, runner=None):
         self.config = config
-        self.runner = runner
+        # ``None`` means "use the built-in subprocess runner". Callers such as
+        # ``build_state()`` always pass this argument, so a bare default value
+        # is not enough: an explicit None must not shadow it.
+        self.runner = runner if runner is not None else _run
 
     def _binary(self) -> str | None:
         return shutil.which(self.config.usbguard_bin)
 
     def status(self) -> BackendStatus:
+        try:
+            return self._probe_status()
+        except Exception as exc:  # noqa: BLE001 - a probe must never crash the app
+            return BackendStatus(
+                level=self.level,
+                available=False,
+                reason=f"USBGuard capability probe failed: {type(exc).__name__}: {exc}"[:300],
+            )
+
+    def _probe_status(self) -> BackendStatus:
         binary = self._binary()
         details: dict[str, Any] = {
             "binary": binary,
@@ -166,7 +179,16 @@ class USBGuardBackend:
                 reason="USBGuard is not installed (usbguard binary not found in PATH).",
                 details=details,
             )
-        code, out, err = self.runner([binary, "list-devices", "--brief"], timeout=self.config.command_timeout_seconds)
+        try:
+            code, out, err = self.runner([binary, "list-devices", "--brief"], timeout=self.config.command_timeout_seconds)
+        except Exception as exc:  # noqa: BLE001 - a probe must never crash the app
+            details["daemon_reachable"] = False
+            return BackendStatus(
+                level=self.level,
+                available=False,
+                reason=f"USBGuard capability probe failed: {type(exc).__name__}: {exc}"[:300],
+                details=details,
+            )
         details["daemon_reachable"] = code == 0
         if code != 0:
             return BackendStatus(
@@ -293,6 +315,16 @@ class SysfsBackend:
         self.helper = helper
 
     def status(self) -> BackendStatus:
+        try:
+            return self._probe_status()
+        except Exception as exc:  # noqa: BLE001 - a probe must never crash the app
+            return BackendStatus(
+                self.level,
+                False,
+                f"sysfs capability probe failed: {type(exc).__name__}: {exc}"[:300],
+            )
+
+    def _probe_status(self) -> BackendStatus:
         sysfs_root = os.path.realpath(self.config.sysfs_path)
         present = os.path.isdir(sysfs_root)
         helper_ok = bool(self.helper and self.helper.available())
@@ -378,7 +410,7 @@ class Capabilities:
 class EnforcementManager:
     """Chooses and exposes the active backend."""
 
-    def __init__(self, config: EnforcementConfig, *, helper=None, runner=_run):
+    def __init__(self, config: EnforcementConfig, *, helper=None, runner=None):
         self.config = config
         self.helper = helper
         self.usbguard = USBGuardBackend(config, runner=runner)
@@ -388,7 +420,10 @@ class EnforcementManager:
     def capabilities(self) -> Capabilities:
         usbguard_status = self.usbguard.status()
         sysfs_status = self.sysfs.status()
-        clamav_engine = self._clamav_engine()
+        try:
+            clamav_engine = self._clamav_engine()
+        except Exception:  # noqa: BLE001 - optional tooling must not break startup
+            clamav_engine = None
         notes = [
             "USB Guardian never claims to stop a device in zero milliseconds. Pre-insertion denial requires a "
             "USBGuard rule already loaded in the daemon.",
@@ -398,12 +433,20 @@ class EnforcementManager:
             is_root=os.geteuid() == 0,
             usbguard=usbguard_status,
             sysfs=sysfs_status,
-            helper_available=bool(self.helper and self.helper.available()),
+            helper_available=self._helper_available(),
             clamav=clamav_engine is not None,
             clamav_engine=clamav_engine,
             udev_available=_udev_available(),
             notes=notes,
         )
+
+    def _helper_available(self) -> bool:
+        """Never let a broken helper client abort capability reporting."""
+
+        try:
+            return bool(self.helper and self.helper.available())
+        except Exception:  # noqa: BLE001 - optional privilege path
+            return False
 
     def _clamav_engine(self) -> str | None:
         if shutil.which("clamdscan"):
@@ -425,10 +468,11 @@ class EnforcementManager:
             return self.usbguard, "USBGuard daemon detected; using USBGuard for enforcement."
         if choice == "usbguard":
             return self.null, f"USBGuard was requested but is unavailable: {usbguard_status.reason}"
-        if choice in ("auto", "sysfs") and self.sysfs.status().available:
+        sysfs_status = self.sysfs.status()
+        if choice in ("auto", "sysfs") and sysfs_status.available:
             return self.sysfs, "Privileged helper detected; using explicit sysfs authorization."
         if choice == "sysfs":
-            return self.null, f"sysfs enforcement was requested but is unavailable: {self.sysfs.status().reason}"
+            return self.null, f"sysfs enforcement was requested but is unavailable: {sysfs_status.reason}"
         if choice == "none":
             return self.null, "Enforcement is disabled by configuration."
         return self.null, "No enforcement backend is available; policy is database-only."

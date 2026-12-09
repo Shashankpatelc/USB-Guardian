@@ -23,8 +23,9 @@ Paths:
 | `host` | `127.0.0.1` | — | Bind address. Keep loopback unless you terminate TLS in front. |
 | `port` | `8770` | 1–65535 | Dashboard port. |
 | `debug` | `false` | bool | Debug logging. Never enable for a real deployment. |
+| `allow_embedding` | `false` | bool | Let a parent page frame the dashboard. Removes `X-Frame-Options`, sets `frame-ancestors *`, and switches the session cookie to `SameSite=Lax`. Preview/debug use only — it weakens clickjacking protection. |
 
-Environment: `USBG_HOST`, `USBG_PORT`, `USBG_DEBUG`, `USBG_TRUSTED_HOSTS`
+Environment: `USBG_HOST`, `USBG_PORT`, `USBG_DEBUG`, `USBG_ALLOW_EMBED`, `USBG_TRUSTED_HOSTS`
 (comma-separated extra hostnames allowed in the `Host` header),
 `USBG_ALLOW_ANY_HOST=1` (disables the Host check — only for tests).
 
@@ -123,6 +124,7 @@ Environment: `USBG_SCANNER_ENABLED=0` to disable.
 | `USBG_DATA_DIR` | Data directory (database, quarantine, logs). |
 | `USBG_SECRET_KEY` | Flask secret key (≥32 chars). Otherwise generated and stored. |
 | `USBG_HOST`, `USBG_PORT`, `USBG_DEBUG` | `[app]` overrides. |
+| `USBG_ALLOW_EMBED` | `1` sets `[app] allow_embedding` (framed previews). |
 | `USBG_COOKIE_SECURE` | `[session] cookie_secure`. |
 | `USBG_ALLOW_SIMULATION` | `[detector] allow_simulation`. |
 | `USBG_ENFORCEMENT_BACKEND` | `[enforcement] backend`. |

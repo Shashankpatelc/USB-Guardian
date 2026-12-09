@@ -15,6 +15,11 @@
 host = "127.0.0.1"
 port = 8770
 debug = false
+# Allow a parent page to frame the dashboard (preview panes, kiosk shells).
+# This removes X-Frame-Options and sets frame-ancestors * , and switches the
+# session cookie to SameSite=Lax. It weakens clickjacking protection, so leave
+# it false on any real deployment.
+allow_embedding = false
 
 [session]
 lifetime_minutes = 30       # absolute session lifetime (5-1440)

@@ -268,7 +268,9 @@ def _configure_app(app: Flask, config: Config) -> None:
         SECRET_KEY=_secret_key(config),
         SESSION_COOKIE_NAME=config.session.cookie_name,
         SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE="Strict",
+        # A cross-site framed preview needs Lax: browsers refuse to send a
+        # SameSite=Strict cookie from inside a third-party frame.
+        SESSION_COOKIE_SAMESITE="Lax" if config.app.allow_embedding else "Strict",
         SESSION_COOKIE_SECURE=config.session.cookie_secure,
         PERMANENT_SESSION_LIFETIME=config.session.lifetime_minutes * 60,
         MAX_CONTENT_LENGTH=256 * 1024,
@@ -277,6 +279,7 @@ def _configure_app(app: Flask, config: Config) -> None:
         USBG_CONFIG=config,
         TESTING=os.environ.get("USBG_TESTING") == "1",
         USBG_ALLOW_ANY_HOST=os.environ.get("USBG_ALLOW_ANY_HOST") == "1",
+        USBG_ALLOW_EMBEDDING=config.app.allow_embedding,
     )
     app.json.sort_keys = False
 

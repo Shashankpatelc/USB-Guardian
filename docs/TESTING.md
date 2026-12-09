@@ -14,9 +14,14 @@ or through the launcher:
 ./scripts/usbguardian.sh test
 ```
 
-Expected: **168 passed** in roughly 12 seconds. No root, no real USB hardware,
+Expected: **169 passed** in roughly 11 seconds. No root, no real USB hardware,
 no USBGuard, no ClamAV required. Every test uses a temporary data directory and
 temporary SQLite database.
+
+`conftest.py` clears ambient `USBG_*` variables for every test and builds
+configuration with `use_default_file=False`, so a developer's local
+`config.toml` (a host binding, a scanner prefix, an enforcement backend) can
+never change what the suite exercises.
 
 With coverage:
 
@@ -34,7 +39,7 @@ With coverage:
 | `test_authorization.py` | Trust/authorize/revoke/block/unblock service contract, audit and event rows, incomplete-identity refusal, expiry sweep, bounded durations, failed enforcement still recorded, database-only and simulated wording |
 | `test_scanning.py` | Built-in heuristics (double extension, ELF, executable bit, hidden autorun, clean media), special-file and symlink refusal, file-count cap, ClamAV parsing (detections, errors, missing binary), engine selection |
 | `test_quarantine.py` | 0600/0700 permissions, random stored names, SHA-256 verification, restore permissions and overwrite refusal, delete, symlink/FIFO/size/traversal refusals, budget accounting |
-| `test_api.py` | Public health, authentication required, login failures and lockout, CSRF on login and on state changes, security headers, Host-header rejection, validation error shapes, policy validation and reset, body-size cap, trust/authorize/block flows, alerts, report formats, quarantine confirmation, logout, page rendering |
+| `test_api.py` | Public health, authentication required, login failures and lockout, CSRF on login and on state changes, security headers (including that framing protection stays on by default and loosens only through `app.allow_embedding`), Host-header rejection, validation error shapes, policy validation and reset, body-size cap, trust/authorize/block flows, alerts, report formats, quarantine confirmation, logout, page rendering |
 | `test_integration.py` | Detector → pipeline → policy → alerts; disconnect handling; badUSB alert; authorized scan → quarantine → trust revocation; clean scan keeps trust; scan without mount; quarantine restore/delete audit; monitor auto-scan worker; expiry sweep; report honesty; persistence across instances |
 | `test_security.py` | Password hashing/verification/policy, rehash detection, rate limiter, fingerprint/username/duration/ID/mount/port validation, helper actions, traversal refusal, dry-run safety, helper client allow-list |
 | `test_regression.py` | Regressions from real runs: control-character normalisation, hub class persistence, protocol/interface byte handling, policy reaching every service, report honesty about database-only enforcement, an explicit `runner=None` falling back to the built-in runner (the Kali/Python 3.14 crash), a present-but-unreachable `usbguard` binary, and capability probes that raise instead of returning |

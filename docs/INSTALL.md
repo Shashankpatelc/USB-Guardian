@@ -26,6 +26,12 @@ creates `config.toml` from the example with mode 0600, offers to create the
 administrator account, starts the dashboard and monitor, and opens
 `http://127.0.0.1:8770`.
 
+Run it as your normal user, never with `sudo`. The launcher refuses to start as
+root (`USBG_ALLOW_ROOT=1` overrides it, unsupported): the database, quarantine
+store and session secret belong to your account, and no privileged step is
+needed to start. The only root work — the optional helper — is installed
+separately after an explicit confirmation.
+
 Manual equivalent:
 
 ```bash

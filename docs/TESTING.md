@@ -14,7 +14,7 @@ or through the launcher:
 ./scripts/usbguardian.sh test
 ```
 
-Expected: **164 passed** in roughly 13 seconds. No root, no real USB hardware,
+Expected: **168 passed** in roughly 12 seconds. No root, no real USB hardware,
 no USBGuard, no ClamAV required. Every test uses a temporary data directory and
 temporary SQLite database.
 
@@ -37,6 +37,8 @@ With coverage:
 | `test_api.py` | Public health, authentication required, login failures and lockout, CSRF on login and on state changes, security headers, Host-header rejection, validation error shapes, policy validation and reset, body-size cap, trust/authorize/block flows, alerts, report formats, quarantine confirmation, logout, page rendering |
 | `test_integration.py` | Detector → pipeline → policy → alerts; disconnect handling; badUSB alert; authorized scan → quarantine → trust revocation; clean scan keeps trust; scan without mount; quarantine restore/delete audit; monitor auto-scan worker; expiry sweep; report honesty; persistence across instances |
 | `test_security.py` | Password hashing/verification/policy, rehash detection, rate limiter, fingerprint/username/duration/ID/mount/port validation, helper actions, traversal refusal, dry-run safety, helper client allow-list |
+| `test_regression.py` | Regressions from real runs: control-character normalisation, hub class persistence, protocol/interface byte handling, policy reaching every service, report honesty about database-only enforcement, an explicit `runner=None` falling back to the built-in runner (the Kali/Python 3.14 crash), a present-but-unreachable `usbguard` binary, and capability probes that raise instead of returning |
+| `test_helper_socket.py` | Real UNIX-socket round trip against the helper: unknown action, malformed and oversized payloads, socket-path traversal, and USBGuard rule construction |
 | `test_database.py` | Schema and constraints, trust upsert semantics, expiry only for expired rows, alert dedupe and lifecycle, event series, scan status map, settings, audit detail, device upsert, configuration defaults/validation/parsing, secret-key handling |
 | `test_regression.py` | Bugs found while building: metadata normalisation, interface persistence so a disconnected hub stays protected, backend resolution, live policy propagation |
 | `test_helper_socket.py` | Helper protocol over a real Unix socket: round trip, traversal and unknown-action refusal, malformed/oversized requests, USBGuard rule construction (no rule injection) |

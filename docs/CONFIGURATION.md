@@ -69,6 +69,7 @@ values below are the defaults and the reset target.
 | `temporary_auth_default_minutes` | `60` | Pre-filled duration. |
 | `temporary_auth_max_minutes` | `1440` | Upper bound for any temporary authorization. |
 | `auto_authorize_trusted_devices` | `true` | An existing trust record authorizes a reinserted device. |
+| `auto_enforce_denials` | `true` | Apply a denial to the OS as soon as policy denies a device (USBGuard/helper). With no backend it only records and the UI says so. Never applies to protected input devices or hubs. |
 | `scan_authorized_devices` | `true` | Auto-scan authorized storage when mounted. |
 | `revoke_trust_on_threat` | `true` | Restrict a device after a positive detection. |
 | `block_device_on_threat` | `true` | Also blocklist it after a positive detection. |

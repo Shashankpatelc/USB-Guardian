@@ -8,10 +8,14 @@ This is where a raw :class:`USBDevice` becomes a fully described record:
 4. ask the policy engine for a decision,
 5. persist device + decision + event, raise alerts when warranted.
 
-Enforcement is deliberately *not* automatic here. The pipeline records what the
-policy says; actual kernel changes happen only through explicit administrator
-actions in :mod:`usbguardian.services.trust_service`, so the audit trail is
-clear about who changed what on the OS.
+A denial is *applied* to the OS when a real backend is active (USBGuard or the
+privileged helper), the device is not simulated, and
+``policy.auto_enforce_denials`` is on — otherwise a default-deny policy would
+only be a label in a table while the operating system still mounted the drive.
+Every attempt is logged with its outcome (applied / failed / not available) and
+the backend's own words, and a protected input device or hub is never passed to
+a backend. Administrator actions in :mod:`usbguardian.services.trust_service`
+remain the only path for allow actions and for anything beyond a denial.
 """
 
 from __future__ import annotations
@@ -129,6 +133,9 @@ class DeviceService:
         #: Set by the app factory once the enforcement manager is built.
         self.enforcement_level = EnforcementLevel.NONE
         self.enforcement_explanation = "No enforcement backend active."
+        #: Backend object used to apply denials to the OS. ``None`` means the
+        #: pipeline is record-only (tests, CLI inspection, no backend).
+        self.enforcement_backend = None
         #: Live policy accessor; replaced by the app factory with the policy
         #: service so runtime changes take effect immediately.
         self.policy_provider = lambda: self.config.policy
@@ -238,15 +245,8 @@ class DeviceService:
             actor="policy-engine",
             metadata=record.decision.to_dict(),
         )
-        if record.decision.enforcement == EnforcementLevel.NONE and record.decision.denied:
-            self.events.add(
-                EventType.ENFORCEMENT_NOT_AVAILABLE.value,
-                "Denied in the database only: no OS-level enforcement backend is active.",
-                severity="medium",
-                fingerprint=fp.value,
-                device_name=device.display_name,
-                actor="policy-engine",
-            )
+        if record.decision.denied:
+            self._apply_denial(device, record, fp.value, actor=actor)
         self._raise_identity_alerts(device, fp, collision_count)
         if record.decision.reason.value == "composite_hid_storage":
             self.alerts.raise_alert(
@@ -270,6 +270,111 @@ class DeviceService:
                 actor="policy-engine",
             )
         return record
+
+    def _apply_denial(self, device: USBDevice, record: DeviceRecord, fingerprint: str, *, actor: str) -> None:
+        """Ask the active backend to deny a device the policy just refused.
+
+        Three honest outcomes are recorded separately: applied, backend failed,
+        or no backend at all. Nothing here can raise: a failing backend must not
+        take down the monitor thread.
+        """
+
+        decision = record.decision
+        name = device.display_name
+        if device.simulated:
+            # Simulated devices are fixture data; touching the OS would be wrong.
+            return
+        if decision.protected:
+            # Belt and braces: the policy survives its own restart rule too.
+            self.events.add(
+                EventType.POLICY_DECISION.value,
+                f"{name} was not passed to the enforcement backend because it is a "
+                "protected keyboard, mouse or hub.",
+                severity="info",
+                fingerprint=fingerprint,
+                device_name=name,
+                actor="policy-engine",
+            )
+            return
+        backend = self.enforcement_backend
+        if not self.policy().auto_enforce_denials:
+            self.events.add(
+                EventType.ENFORCEMENT_NOT_AVAILABLE.value,
+                "Denied in the database only: automatic enforcement is disabled by policy "
+                "(policy.auto_enforce_denials = false).",
+                severity="medium",
+                fingerprint=fingerprint,
+                device_name=name,
+                actor="policy-engine",
+            )
+            return
+        if backend is None or self.enforcement_level == EnforcementLevel.NONE:
+            self.events.add(
+                EventType.ENFORCEMENT_NOT_AVAILABLE.value,
+                "Denied in the database only: no OS-level enforcement backend is active, "
+                "so the operating system still exposes this device. See docs/RECOVERY.md "
+                "and install USBGuard or the privileged helper.",
+                severity="medium",
+                fingerprint=fingerprint,
+                device_name=name,
+                actor="policy-engine",
+            )
+            self.alerts.raise_alert(
+                severity=AlertSeverity.MEDIUM,
+                kind="enforcement_not_available",
+                title="Denied device not blocked by the OS",
+                message=(
+                    f"{name} is denied by policy but no enforcement backend is active, so the OS still "
+                    "allows it. Install USBGuard or the privileged helper to actually block it."
+                ),
+                fingerprint=fingerprint,
+                device_name=name,
+                metadata={"enforcement": decision.enforcement.value},
+            )
+            return
+        try:
+            result = backend.deny(device)
+        except Exception as exc:  # noqa: BLE001 - the monitor thread must survive
+            log.exception("enforcement backend raised while denying a device")
+            self.events.add(
+                EventType.ENFORCEMENT_FAILED.value,
+                f"Enforcement backend raised an error while denying {name}: {exc}",
+                severity="high",
+                fingerprint=fingerprint,
+                device_name=name,
+                actor="policy-engine",
+                metadata={"error": str(exc)[:300]},
+            )
+            return
+        if result.applied:
+            self.events.add(
+                EventType.ENFORCEMENT_APPLIED.value,
+                f"Policy denial applied to the OS for {name}: {result.message}",
+                severity="medium",
+                fingerprint=fingerprint,
+                device_name=name,
+                actor="policy-engine",
+                metadata=result.to_dict(),
+            )
+            return
+        self.events.add(
+            EventType.ENFORCEMENT_FAILED.value,
+            f"Policy denial could NOT be applied for {name}: {result.message}",
+            severity="high",
+            fingerprint=fingerprint,
+            device_name=name,
+            actor="policy-engine",
+            metadata=result.to_dict(),
+        )
+        self.alerts.raise_alert(
+            severity=AlertSeverity.HIGH,
+            kind="enforcement_failed",
+            title="Device denied by policy but still exposed",
+            message=f"The enforcement backend could not block {name}: {result.message}",
+            fingerprint=fingerprint,
+            device_name=name,
+            metadata=result.to_dict(),
+        )
 
     def _raise_identity_alerts(self, device: USBDevice, fp, collision_count: int) -> None:
         if fp.serial_quality in ("missing", "generic") and device.is_storage:

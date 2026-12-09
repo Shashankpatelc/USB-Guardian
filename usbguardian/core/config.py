@@ -108,6 +108,9 @@ class PolicyConfig:
     #: When a device with an existing trust record is inserted, allow it
     #: without a database write (the record is the authorisation).
     auto_authorize_trusted_devices: bool = True
+    #: Apply a denial to the OS as soon as the policy denies a newly connected
+    #: device (USBGuard / privileged helper). Off means database-only decisions.
+    auto_enforce_denials: bool = True
     scan_authorized_devices: bool = True
     revoke_trust_on_threat: bool = True
     block_device_on_threat: bool = True
@@ -399,6 +402,10 @@ def load_config(
             pol_raw.get("auto_authorize_trusted_devices", pol_defaults.auto_authorize_trusted_devices),
             "policy.auto_authorize_trusted_devices",
         ),
+        auto_enforce_denials=_as_bool(
+            pol_raw.get("auto_enforce_denials", pol_defaults.auto_enforce_denials),
+            "policy.auto_enforce_denials",
+        ),
         scan_authorized_devices=_as_bool(
             pol_raw.get("scan_authorized_devices", pol_defaults.scan_authorized_devices),
             "policy.scan_authorized_devices",
@@ -560,6 +567,7 @@ def policy_to_dict(policy: PolicyConfig) -> dict[str, Any]:
         "temporary_auth_default_minutes": policy.temporary_auth_default_minutes,
         "temporary_auth_max_minutes": policy.temporary_auth_max_minutes,
         "auto_authorize_trusted_devices": policy.auto_authorize_trusted_devices,
+        "auto_enforce_denials": policy.auto_enforce_denials,
         "scan_authorized_devices": policy.scan_authorized_devices,
         "revoke_trust_on_threat": policy.revoke_trust_on_threat,
         "block_device_on_threat": policy.block_device_on_threat,

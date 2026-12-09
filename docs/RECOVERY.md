@@ -7,8 +7,10 @@ USB Guardian reduces this risk by design:
 
 * keyboards, mice and hubs are **protected by default** (`policy.protect_input_devices`,
   `policy.protect_hubs`) and are never denied;
-* the dashboard never applies a blocking policy to the OS on its own — every
-  kernel-level change is an explicit administrator action;
+* the dashboard *does* apply denials automatically when a backend is active
+  (`policy.auto_enforce_denials`, on by default) — a denied device is sent to
+  USBGuard or the helper as soon as it is denied. Protected input devices and
+  hubs are never sent. Allow actions are still administrator-only;
 * with no USBGuard and no helper installed, USB Guardian changes nothing in the
   kernel at all.
 

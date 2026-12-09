@@ -183,3 +183,140 @@ def test_broken_helper_does_not_break_sysfs_capability_report(tmp_path):
     status = manager.sysfs.status()
     assert status.available is False
     assert "sysfs tree not found" in status.reason
+
+
+def _fake_backend(applied: bool = True, message: str = "blocked by fake backend"):
+    from usbguardian.linux.enforcement import BackendStatus, EnforcementResult
+
+    class FakeBackend:
+        level = EnforcementLevel.USBGUARD
+
+        def __init__(self):
+            self.denied = []
+            self.allowed = []
+
+        def status(self):
+            return BackendStatus(self.level, True, "fake", {})
+
+        def deny(self, device):
+            self.denied.append(device.vendor_id)
+            return EnforcementResult(applied, self.level, message, verified=applied)
+
+        def allow(self, device):
+            self.allowed.append(device.vendor_id)
+            return EnforcementResult(applied, self.level, message, verified=applied)
+
+    return FakeBackend()
+
+
+def _storage_state(tmp_path, backend):
+    """App state with a fake backend attached, as the app factory would do."""
+
+    from usbguardian.api.app import build_state
+
+    config = build_config(tmp_path, simulation=False)
+    state = build_state(config, detector=SimulatedDetector(config.detector), resolver=FakeResolver())
+    state.device_service.enforcement_backend = backend
+    state.device_service.set_enforcement(EnforcementLevel.USBGUARD, "fake backend")
+    return state
+
+
+def test_denial_is_applied_to_the_os_not_just_recorded(tmp_path):
+    """A default-deny policy that never reaches the backend is only a label in a
+    table while the OS still mounts the drive — the exact complaint this fixes."""
+
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+    device = make_device()  # SanDisk storage, no trust record -> denied
+
+    record = state.device_service.ingest(device, source="udev")
+
+    assert record.decision.action == Action.DENY
+    assert backend.denied == [device.vendor_id], "the denial must reach the backend"
+    kinds = [e["type"] for e in state.events.list(limit=20)]
+    assert "enforcement_applied" in kinds
+
+
+def test_protected_input_and_hub_are_never_sent_to_the_backend(tmp_path):
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+
+    keyboard = make_device(vid="046d", pid="c31c", serial=None, classes=("03",), port_path="1-1.3")
+    hub = make_device(vid="1a40", pid="0101", serial=None, product="Hub", classes=("09",), port_path="1-1")
+    for device in (keyboard, hub):
+        record = state.device_service.ingest(device, source="udev")
+        assert record.decision.action == Action.ALLOW
+    assert backend.denied == [], "protecting input devices must survive into enforcement"
+
+
+def test_no_backend_reports_database_only_and_raises_an_alert(tmp_path):
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+    state.device_service.enforcement_backend = None
+    state.device_service.set_enforcement(EnforcementLevel.NONE, "nothing available")
+
+    state.device_service.ingest(make_device(), source="udev")
+
+    assert backend.denied == []
+    kinds = [a.kind for a in state.alerts.list(limit=20)]
+    assert "enforcement_not_available" in kinds
+    events = state.events.list(limit=20)
+    assert any(e["type"] == "enforcement_not_available" for e in events)
+
+
+def test_failed_backend_denial_is_reported_not_swallowed(tmp_path):
+    backend = _fake_backend(applied=False, message="usbguard: permission denied")
+    state = _storage_state(tmp_path, backend)
+
+    state.device_service.ingest(make_device(), source="udev")
+
+    assert backend.denied, "the backend was asked"
+    events = state.events.list(limit=20)
+    failed = [e for e in events if e["type"] == "enforcement_failed"]
+    assert failed, "a refused denial must be an event, not a silent success"
+    assert "permission denied" in failed[0]["message"]
+    kinds = [a.kind for a in state.alerts.list(limit=20)]
+    assert "enforcement_failed" in kinds
+
+
+def test_backend_exception_does_not_kill_the_monitor_thread(tmp_path):
+    class Exploding:
+        level = EnforcementLevel.USBGUARD
+
+        def status(self):  # pragma: no cover - not queried here
+            from usbguardian.linux.enforcement import BackendStatus
+
+            return BackendStatus(self.level, True, "fake", {})
+
+        def deny(self, device):
+            raise RuntimeError("backend exploded")
+
+        def allow(self, device):  # pragma: no cover - not used
+            return None
+
+    state = _storage_state(tmp_path, Exploding())
+    record = state.device_service.ingest(make_device(), source="udev")
+    assert record.decision.action == Action.DENY
+    assert any(e["type"] == "enforcement_failed" for e in state.events.list(limit=20))
+
+
+def test_auto_enforcement_can_be_disabled_explicitly(tmp_path):
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+    state.policy_service.update({"auto_enforce_denials": False}, actor="tester")
+
+    state.device_service.ingest(make_device(), source="udev")
+
+    assert backend.denied == []
+    assert any(e["type"] == "enforcement_not_available" for e in state.events.list(limit=20))
+
+
+def test_simulated_devices_never_reach_the_backend(tmp_path):
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+    device = make_device()
+    device.simulated = True
+
+    state.device_service.ingest(device, source="simulated")
+
+    assert backend.denied == []

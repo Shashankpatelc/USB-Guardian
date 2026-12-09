@@ -130,6 +130,9 @@ def build_state(
     backend, explanation = enforcement.active_backend()
     level = backend.level if backend.level != EnforcementLevel.NONE else EnforcementLevel.NONE
     device_service.set_enforcement(level, explanation)
+    # Give the pipeline the backend so a denial is actually applied to the OS
+    # instead of only being recorded (see DeviceService._apply_denial).
+    device_service.enforcement_backend = backend
 
     trust_service = TrustService(
         config,

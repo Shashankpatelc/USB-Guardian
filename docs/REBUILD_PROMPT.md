@@ -61,7 +61,11 @@ Stack: Python 3.10+, Flask, SQLite, pyudev, HTML/CSS/vanilla JS (no build step).
 9. **UI form fields must match backend validation.** If a checkbox posts
    `scan_authorized_devices`, the settings service must accept that key, or
    saving the form fails with a validation error.
-10. **Refuse to run as root.** If `EUID == 0`, abort with an explanation; root is
+10. **Dry-run must never report success.** The helper's `--dry-run` returned
+    `True` without writing anything, so the dashboard logged "enforcement
+    applied" while the device stayed authorized. Any simulated or dry-run path
+    must refuse loudly and be recorded as a failure, never as success.
+11. **Refuse to run as root.** If `EUID == 0`, abort with an explanation; root is
     only for the helper. Root-owned data files and a root web process are a
     security downgrade, not a feature.
 
@@ -105,12 +109,18 @@ proves the pipeline without root or real hardware. It must:
 
 1. Build a fake sysfs tree with a USB device (`authorized` file containing `1`)
    and a fake `usbguard` binary that **rejects unknown options**.
-2. Start the helper against that fake tree and the app against a temp database.
+2. Start the helper as a real process pointed at that tree (give the helper a
+   `--sysfs-usb <dir>` option; without such a hook the enforcement path cannot
+   be verified without root, which is how a broken helper went unnoticed). It is
+   not a privilege bypass: the real `/sys` tree must still require root, and the
+   port name must still validate and resolve inside the given directory. Start
+   the app against a temp database.
 3. Ingest one untrusted storage device and one keyboard.
 4. Assert and print: the storage device was denied, the backend was actually
-   invoked (append-rule + block-device, or `authorized` flipped to `0`), the
-   keyboard was allowed and never sent to the backend, and the events table
-   contains `enforcement_applied` for the drive and nothing for the keyboard.
+   invoked (append-rule + block-device, or `<port>/authorized` read back as
+   `0`), the keyboard was allowed and never sent to the backend, and the events
+   table contains `enforcement_applied` for the drive and nothing for the
+   keyboard. Read the flag back from disk — do not trust the return value.
 5. Print a one-line PASS/FAIL summary and exit non-zero on FAIL.
 
 Also provide, in the same repo: `pytest` unit + integration coverage (policy,

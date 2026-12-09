@@ -75,10 +75,30 @@ Check that USB Guardian sees it:
 #   USBGuard   available: USBGuard daemon is reachable. ...
 ```
 
-If it says root/polkit authorisation is required, either add a polkit rule for
-the dashboard user (see below) or install the helper instead.
+`usbguard` normally only lets root (or an explicitly authorised user) query and
+change the daemon. The dashboard runs unprivileged, so on a default install you
+will see this instead:
 
-### Allowing the dashboard user to use USBGuard without root
+```
+USBGuard   unavailable: ... this unprivileged user may not query it ... Grant access with:
+           sudo usbguard add-user <your-user> --devices=list,modify --policy=list
+```
+
+USBGuard still blocks devices on its own at that point — what you lose is the
+dashboard's ability to read the device list and to add rules. Pick one:
+
+**a) Authorise your user with USBGuard's own tool (recommended, per-user):**
+
+```bash
+sudo usbguard add-user "$USER" --devices=list,modify --policy=list
+sudo usbguard add-user "$USER" --devices=list,modify  # older releases without --policy
+./scripts/usbguardian.sh check      # now reports "USBGuard daemon is reachable"
+```
+
+This grants your user the ability to list and modify USB authorisation. It does
+not make the dashboard root; it lets it use the daemon's own API.
+
+**b) A polkit rule instead (whole-session, coarser):**
 
 ```bash
 sudo tee /etc/polkit-1/rules.d/60-usbguardian.rules >/dev/null <<'EOF'
@@ -92,7 +112,8 @@ sudo systemctl restart polkit
 ```
 
 Replace `YOUR_USER`. This grants that user the same power as root over USB
-authorization — decide knowingly.
+authorisation — decide knowingly. If polkit is not installed, `add-user` is the
+only option.
 
 ## 4. Optional: the privileged helper (sysfs enforcement)
 

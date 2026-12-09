@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -70,6 +71,52 @@ class EnforcementResult:
             "via_helper": self.via_helper,
             "details": self.details,
         }
+
+
+_USBGUARD_LINE = re.compile(
+    r"^\s*(?P<id>\d+):\s+(?P<target>allow|block|reject)\s+id\s+"
+    r"(?P<vendor>[0-9a-fA-F]{4}):(?P<product>[0-9a-fA-F]{4})"
+)
+
+
+@dataclass
+class USBGuardDevice:
+    """One parsed line of ``usbguard list-devices`` (the daemon's rule syntax)."""
+
+    device_id: str
+    target: str
+    vendor_id: str
+    product_id: str
+    serial: str | None = None
+    rule_text: str = ""
+
+
+def parse_list_devices(output: str) -> list[USBGuardDevice]:
+    """Parse ``usbguard list-devices`` output.
+
+    Format (stable across USBGuard releases)::
+
+        3: allow id 1d6b:0002 serial "0000:00:14.0" name "xHCI Host Controller"
+        14: block id 0781:5583 serial "ABC" with-interface { 08:06:50 } via-port "1-3"
+    """
+
+    devices: list[USBGuardDevice] = []
+    for line in output.splitlines():
+        match = _USBGUARD_LINE.match(line)
+        if not match:
+            continue
+        serial_match = re.search(r'\bserial\s+"((?:[^"\\]|\\.)*)"', line)
+        devices.append(
+            USBGuardDevice(
+                device_id=match.group("id"),
+                target=match.group("target"),
+                vendor_id=match.group("vendor").lower(),
+                product_id=match.group("product").lower(),
+                serial=serial_match.group(1) if serial_match else None,
+                rule_text=line.strip(),
+            )
+        )
+    return devices
 
 
 class EnforcementBackend(Protocol):
@@ -165,6 +212,26 @@ class USBGuardBackend:
                 reason=f"USBGuard capability probe failed: {type(exc).__name__}: {exc}"[:300],
             )
 
+    def _list_devices(self) -> tuple[int, list[USBGuardDevice], str]:
+        """Run ``usbguard list-devices`` and parse the result.
+
+        No format-specific flags: USBGuard releases differ in their option set
+        and the bare command is the form every version accepts. ``--brief``
+        never existed in any release, so passing it made a working daemon look
+        unreachable because the daemon rejected the option.
+        """
+
+        binary = self._binary()
+        if binary is None:
+            return 127, [], "usbguard binary not found"
+        try:
+            code, out, err = self.runner(
+                [binary, "list-devices"], timeout=self.config.command_timeout_seconds
+            )
+        except Exception as exc:  # noqa: BLE001 - a probe must never crash the app
+            return 1, [], f"{type(exc).__name__}: {exc}"
+        return code, parse_list_devices(out), (err or out or "")
+
     def _probe_status(self) -> BackendStatus:
         binary = self._binary()
         details: dict[str, Any] = {
@@ -179,62 +246,59 @@ class USBGuardBackend:
                 reason="USBGuard is not installed (usbguard binary not found in PATH).",
                 details=details,
             )
-        try:
-            code, out, err = self.runner([binary, "list-devices", "--brief"], timeout=self.config.command_timeout_seconds)
-        except Exception as exc:  # noqa: BLE001 - a probe must never crash the app
-            details["daemon_reachable"] = False
-            return BackendStatus(
-                level=self.level,
-                available=False,
-                reason=f"USBGuard capability probe failed: {type(exc).__name__}: {exc}"[:300],
-                details=details,
-            )
+        code, devices, message = self._list_devices()
         details["daemon_reachable"] = code == 0
         if code != 0:
-            return BackendStatus(
-                level=self.level,
-                available=False,
-                reason=(
-                    "USBGuard is installed but its daemon could not be queried "
-                    f"({(err or out or 'unknown error')[:200]}). Root or polkit authorisation may be required."
-                ),
-                details=details,
+            lower = message.lower()
+            permission = any(
+                marker in lower
+                for marker in ("permission", "not authorized", "access denied", "polkit", "root")
             )
-        details["device_count"] = len([line for line in out.splitlines() if line.strip()])
+            details["permission_denied"] = permission
+            if permission:
+                reason = (
+                    "USBGuard is installed and its daemon appears to be running, but this unprivileged user may "
+                    "not query it, so USB Guardian cannot read or change USBGuard state. Devices are still denied "
+                    "by USBGuard's own rules; only dashboard-driven changes are unavailable. Grant access with: "
+                    "sudo usbguard add-user <your-user> --devices=list,modify --policy=list"
+                )
+            else:
+                reason = (
+                    "USBGuard is installed but its daemon could not be queried "
+                    f"({message[:200]}). Check that it is running: sudo systemctl status usbguard"
+                )
+            return BackendStatus(level=self.level, available=False, reason=reason, details=details)
+        details["device_count"] = len(devices)
+        details["blocked_count"] = len([entry for entry in devices if entry.target != "allow"])
         return BackendStatus(
             level=self.level,
             available=True,
             reason=(
-                "USBGuard daemon is reachable. Rules loaded before insertion can deny a device before its "
-                "block-device node is created; changes made from the dashboard apply to live devices reactively."
+                "USBGuard daemon is reachable. Rules already loaded in the daemon can deny a device before its "
+                "block-device node is created. Changes made here are applied to live devices and appended as "
+                "rules, so they also survive a replug."
             ),
             details=details,
         )
 
     def _find_device_id(self, device: USBDevice) -> str | None:
-        binary = self._binary()
-        if binary is None:
+        """Runtime id USBGuard assigned to this device, if it is present."""
+        if self._binary() is None:
             return None
-        code, out, _ = self.runner([binary, "list-devices", "--brief"], timeout=self.config.command_timeout_seconds)
+        code, devices, _ = self._list_devices()
         if code != 0:
             return None
-        # Format: <id>: <rule>  e.g. "3: allow id 1d6b:0002 serial "0000:00:14.0""
         best: tuple[int, str] | None = None
-        for line in out.splitlines():
-            if ":" not in line:
-                continue
-            head, _, rest = line.partition(":")
-            if not head.strip().isdigit():
-                continue
-            if f"id {device.vendor_id}:{device.product_id}" not in rest:
+        for entry in devices:
+            if entry.vendor_id != device.vendor_id or entry.product_id != device.product_id:
                 continue
             score = 1
-            if device.serial and device.serial in rest:
+            if device.serial and entry.serial == device.serial:
                 score = 3
             elif not device.serial:
                 score = 2
             if best is None or score > best[0]:
-                best = (score, head.strip())
+                best = (score, entry.device_id)
         return best[1] if best else None
 
     def deny(self, device: USBDevice) -> EnforcementResult:

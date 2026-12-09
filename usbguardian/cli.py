@@ -277,6 +277,159 @@ def cmd_expire(args: argparse.Namespace) -> int:
     return 0
 
 
+
+def cmd_selftest(args: argparse.Namespace) -> int:
+    """Prove enforcement works, end to end, without root or real hardware.
+
+    Starts the real helper against a fixture sysfs tree, ingests one untrusted
+    storage device and one keyboard through the real policy pipeline, and then
+    checks the kernel attribute the operating system actually reads
+    (``<port>/authorized``). Exits non-zero if a denied device was not blocked,
+    if a protected input device was touched, or if the helper is unavailable.
+    """
+
+    import shutil
+    import subprocess
+    import tempfile
+    import time
+    from pathlib import Path as _Path
+
+    from usbguardian.core.models import USBDevice, DeviceInterface
+    from usbguardian.linux.detector import SimulatedDetector
+    from usbguardian.linux.helper_client import HelperClient
+
+    work = _Path(tempfile.mkdtemp(prefix="usbg-selftest-"))
+    sysfs = work / "sys"
+    run_dir = work / "run"
+    results: list[tuple[bool, str]] = []
+
+    def check(ok: bool, label: str) -> None:
+        results.append((bool(ok), label))
+        print(f"  {'PASS' if ok else 'FAIL'}  {label}")
+
+    print("USB Guardian self-test — enforcement without root or real hardware")
+    print(f"  workspace: {work}")
+
+    # --- fixture hardware ------------------------------------------------
+    for port, vid, pid, cls in (("1-3", "0781", "5583", "08"), ("1-4", "046d", "c31c", "03")):
+        node = sysfs / port
+        node.mkdir(parents=True, exist_ok=True)
+        (node / "authorized").write_text("1", encoding="ascii")
+        (node / "idVendor").write_text(vid, encoding="ascii")
+        (node / "idProduct").write_text(pid, encoding="ascii")
+        (node / "bDeviceClass").write_text("00", encoding="ascii")
+        (node / "bMaxPower").write_text("100mA", encoding="ascii")
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    helper_script = _Path(__file__).resolve().parents[1] / "scripts" / "usbguardian_helper.py"
+    if not helper_script.is_file():
+        print(f"FAIL  helper script not found at {helper_script}")
+        return 1
+
+    socket_path = run_dir / "helper.sock"
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            str(helper_script),
+            "--socket", str(socket_path),
+            "--sysfs-usb", str(sysfs),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        deadline = time.time() + 10
+        while time.time() < deadline and not socket_path.exists():
+            if process.poll() is not None:
+                output = process.stdout.read() if process.stdout else ""
+                print(f"FAIL  helper exited early: {output.strip()}")
+                return 1
+            time.sleep(0.1)
+
+        client = HelperClient(str(socket_path))
+        if not client.available():
+            print("FAIL  helper did not accept a connection")
+            return 1
+        status = client.call("status")
+        check(status.get("dry_run") is False, "helper is live (not dry-run)")
+        check(status.get("sysfs_usb") == str(sysfs), "helper bound to the fixture sysfs tree")
+
+        # --- real app, real pipeline ------------------------------------
+        config = load_config(
+            base_dir=args.base_dir,
+            overrides={
+                "detector": {"allow_simulation": False, "use_udev": False},
+                "enforcement": {
+                    "backend": "sysfs",
+                    "helper_socket": str(socket_path),
+                    "sysfs_path": str(sysfs),
+                },
+                "scanner": {"prefer_clamav": False, "mount_allow_prefix": str(work / "media")},
+            },
+        )
+        (work / "media").mkdir(exist_ok=True)
+        state = _state(config, detector=SimulatedDetector(config.detector), helper=client)
+        backend, explanation = state.enforcement.active_backend()
+        check(backend.level.value == "sysfs", f"active backend is sysfs ({explanation[:48]})")
+
+        untrusted = USBDevice(
+            vendor_id="0781", product_id="5583", serial=None, manufacturer="SanDisk",
+            product="Cruzer Blade", port_path="1-3", devnode="/dev/sdb",
+            interfaces=[DeviceInterface(number=0, class_code="08", subclass="06", protocol="50")],
+        )
+        keyboard = USBDevice(
+            vendor_id="046d", product_id="c31c", serial=None, manufacturer="Logitech",
+            product="Keyboard", port_path="1-4",
+            interfaces=[DeviceInterface(number=0, class_code="03", subclass="01", protocol="01")],
+        )
+
+        denied = state.device_service.ingest(untrusted, source="selftest")
+        allowed = state.device_service.ingest(keyboard, source="selftest")
+
+        check(denied.decision.action.value == "deny", "untrusted storage device is denied by policy")
+        check(allowed.decision.action.value == "allow", "keyboard is allowed (protected input device)")
+
+        stick_flag = (sysfs / "1-3" / "authorized").read_text(encoding="ascii").strip()
+        kb_flag = (sysfs / "1-4" / "authorized").read_text(encoding="ascii").strip()
+        check(stick_flag == "0", f"OS-level block applied: port 1-3 authorized={stick_flag} (expected 0)")
+        check(kb_flag == "1", f"keyboard untouched: port 1-4 authorized={kb_flag} (expected 1)")
+
+        events = state.events.list(limit=50)
+        applied = [e for e in events if e["type"] == "enforcement_applied"]
+        check(bool(applied), "enforcement_applied event recorded")
+        check(
+            not any(e["type"].startswith("enforcement") and "Keyboard" in (e.get("device_name") or "") for e in events),
+            "no enforcement action recorded against the keyboard",
+        )
+
+        manual = client.call("authorize", {"port": "1-3"})
+        restored = (sysfs / "1-3" / "authorized").read_text(encoding="ascii").strip()
+        check(bool(manual.get("ok")) and restored == "1", "recovery works: port can be re-authorized")
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:  # pragma: no cover - defensive
+            process.kill()
+        if socket_path.exists():
+            socket_path.unlink(missing_ok=True)
+
+    failed = [label for ok, label in results if not ok]
+    print()
+    if failed:
+        print(f"RESULT: FAIL — {len(failed)} of {len(results)} checks failed")
+        for label in failed:
+            print(f"  - {label}")
+        return 1
+    print(f"RESULT: PASS — {len(results)} checks; a denied device was blocked at the OS level")
+    print("Note: this proves the enforcement path, not that /sys on this host is writable by")
+    print("your user. Real blocking needs root: install the helper with")
+    print("  sudo bash scripts/install_helper.sh")
+    shutil.rmtree(work, ignore_errors=True)
+    return 0
+
+
 def cmd_restore_enforcement(args: argparse.Namespace) -> int:
     """Explain, rather than perform, how to undo OS-level policy."""
 
@@ -341,6 +494,9 @@ def build_parser() -> argparse.ArgumentParser:
     expire = sub.add_parser("expire", help="expire due temporary authorizations")
     expire.add_argument("--actor", default="cli")
     expire.set_defaults(func=cmd_expire)
+
+    selftest = sub.add_parser("selftest", help="prove enforcement works without root or hardware")
+    selftest.set_defaults(func=cmd_selftest)
 
     restore = sub.add_parser("restore-enforcement", help="instructions to undo OS-level USB policy")
     restore.set_defaults(func=cmd_restore_enforcement)

@@ -334,12 +334,13 @@ case "${1:-start}" in
   status)   status_app ;;
   setup)    refuse_root; ensure_venv; ensure_config; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" create-admin ) ;;
   check)    ensure_venv; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" check ) ;;
+  selftest) ensure_venv; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" selftest ) ;;
   simulate) refuse_root; ensure_venv; ( cd "$ROOT_DIR" && "$VENV_DIR/bin/python" -m usbguardian --base-dir "$ROOT_DIR" simulate ) ;;
   restore)  restore_app ;;
   test)     ensure_venv; ( cd "$ROOT_DIR" && USBG_TESTING=1 "$VENV_DIR/bin/python" -m pytest ) ;;
   *)
     cat >&2 <<USAGE
-Usage: $0 {start|stop|restart|status|setup|check|simulate|restore|test}
+Usage: $0 {start|stop|restart|status|setup|check|selftest|simulate|restore|test}
 
   start     create the virtual environment if needed, start dashboard + monitor, open the browser
   stop      stop the dashboard and monitor (does not change USBGuard rules)
@@ -347,6 +348,7 @@ Usage: $0 {start|stop|restart|status|setup|check|simulate|restore|test}
   status    report what is running
   setup     create the administrator account
   check     capability diagnostics (USBGuard, helper, ClamAV, udev, paths)
+  selftest  prove enforcement blocks a denied device and spares a keyboard (no root needed)
   simulate  inject simulated devices for a demo (needs detector.allow_simulation)
   restore   print how to restore normal USB behaviour (root steps, explained)
   test      run the pytest suite

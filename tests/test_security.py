@@ -147,10 +147,15 @@ def test_helper_recover_all_authorizes_every_port(fake_helper, tmp_path):
     assert (tmp_path / "usb" / "1-1" / "authorized").read_text() == "1"
 
 
-def test_helper_dry_run_never_writes(tmp_path):
+def test_helper_dry_run_never_writes_and_never_claims_success(tmp_path):
+    """A dry-run helper must not report a change it did not make: that once made
+    the dashboard log 'enforcement applied' while the device stayed authorized."""
+
     sysfs = FakeSysfs(tmp_path / "usb").build()
     helper = helper_module.Helper(sysfs_usb=str(sysfs), dry_run=True)
-    assert helper.handle({"action": "deauthorize", "params": {"port": "1-1"}})["ok"]
+    response = helper.handle({"action": "deauthorize", "params": {"port": "1-1"}})
+    assert response["ok"] is False
+    assert "dry-run" in response["message"]
     assert (sysfs / "1-1" / "authorized").read_text() == "1"
 
 

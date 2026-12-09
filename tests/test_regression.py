@@ -75,15 +75,27 @@ def test_policy_override_is_applied_to_service_config(tmp_path):
     del app
 
 
-def _fake_usbguard(tmp_path, *, body: str = "") -> str:
-    """Create an executable 'usbguard' binary and return a PATH containing it."""
+def _fake_usbguard(tmp_path, *, body: str = "", support_brief: bool = True) -> str:
+    """Create an executable 'usbguard' binary and return a PATH containing it.
+
+    By default it rejects options it does not know (``--brief`` included), the
+    way the real CLI does. The earlier version of this fake accepted anything,
+    which hid a bug that made every real install look unreachable.
+    """
 
     binary = tmp_path / "bin" / "usbguard"
     binary.parent.mkdir(parents=True, exist_ok=True)
+    reject = "" if support_brief else (
+        "  case \"$*\" in *--brief*)\n"
+        "    echo \"list-devices: unrecognized option '--brief'\" >&2; exit 1 ;;\n"
+        "  esac\n"
+    )
     binary.write_text(
         "#!/bin/sh\n"
         'if [ "$1" = "list-devices" ]; then\n'
-        '  echo \'1: allow id 1d6b:0002 serial "0000:00:14.0"\'\n'
+        + reject
+        + '  echo \'1: allow id 1d6b:0002 serial "0000:00:14.0" name "xHCI Host Controller"\'\n'
+        '  echo \'14: block id 0781:5583 serial "4C530001230509116391" name "Ultra Fit"\'\n'
         "  exit 0\n"
         "fi\n" + body + "exit 0\n",
         encoding="utf-8",
@@ -120,7 +132,7 @@ def test_usbguard_present_with_none_runner_probes_instead_of_crashing(tmp_path, 
     manager = EnforcementManager(EnforcementConfig(), runner=None)
     status = manager.usbguard.status()
     assert status.available is True, status.reason
-    assert status.details["device_count"] == 1
+    assert status.details["device_count"] == 2
     backend, explanation = manager.active_backend()
     assert backend.level is EnforcementLevel.USBGUARD
     assert "USBGuard daemon detected" in explanation
@@ -150,7 +162,9 @@ def test_crashing_capability_probe_never_breaks_startup(tmp_path, monkeypatch):
     manager = EnforcementManager(EnforcementConfig(), helper=ExplodingHelper(), runner=exploding_runner)
     status = manager.usbguard.status()
     assert status.available is False
-    assert "capability probe failed" in status.reason
+    # The runner raised: reported as an unreachable daemon, carrying the cause.
+    assert "could not be queried" in status.reason
+    assert "spawn failed" in status.reason
     caps = manager.capabilities()
     assert caps.usbguard.available is False
     assert caps.sysfs.available is False  # helper not usable -> probe degrades
@@ -183,3 +197,200 @@ def test_broken_helper_does_not_break_sysfs_capability_report(tmp_path):
     status = manager.sysfs.status()
     assert status.available is False
     assert "sysfs tree not found" in status.reason
+
+
+def _fake_backend(applied: bool = True, message: str = "blocked by fake backend"):
+    from usbguardian.linux.enforcement import BackendStatus, EnforcementResult
+
+    class FakeBackend:
+        level = EnforcementLevel.USBGUARD
+
+        def __init__(self):
+            self.denied = []
+            self.allowed = []
+
+        def status(self):
+            return BackendStatus(self.level, True, "fake", {})
+
+        def deny(self, device):
+            self.denied.append(device.vendor_id)
+            return EnforcementResult(applied, self.level, message, verified=applied)
+
+        def allow(self, device):
+            self.allowed.append(device.vendor_id)
+            return EnforcementResult(applied, self.level, message, verified=applied)
+
+    return FakeBackend()
+
+
+def _storage_state(tmp_path, backend):
+    """App state with a fake backend attached, as the app factory would do."""
+
+    from usbguardian.api.app import build_state
+
+    config = build_config(tmp_path, simulation=False)
+    state = build_state(config, detector=SimulatedDetector(config.detector), resolver=FakeResolver())
+    state.device_service.enforcement_backend = backend
+    state.device_service.set_enforcement(EnforcementLevel.USBGUARD, "fake backend")
+    return state
+
+
+def test_denial_is_applied_to_the_os_not_just_recorded(tmp_path):
+    """A default-deny policy that never reaches the backend is only a label in a
+    table while the OS still mounts the drive — the exact complaint this fixes."""
+
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+    device = make_device()  # SanDisk storage, no trust record -> denied
+
+    record = state.device_service.ingest(device, source="udev")
+
+    assert record.decision.action == Action.DENY
+    assert backend.denied == [device.vendor_id], "the denial must reach the backend"
+    kinds = [e["type"] for e in state.events.list(limit=20)]
+    assert "enforcement_applied" in kinds
+
+
+def test_protected_input_and_hub_are_never_sent_to_the_backend(tmp_path):
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+
+    keyboard = make_device(vid="046d", pid="c31c", serial=None, classes=("03",), port_path="1-1.3")
+    hub = make_device(vid="1a40", pid="0101", serial=None, product="Hub", classes=("09",), port_path="1-1")
+    for device in (keyboard, hub):
+        record = state.device_service.ingest(device, source="udev")
+        assert record.decision.action == Action.ALLOW
+    assert backend.denied == [], "protecting input devices must survive into enforcement"
+
+
+def test_no_backend_reports_database_only_and_raises_an_alert(tmp_path):
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+    state.device_service.enforcement_backend = None
+    state.device_service.set_enforcement(EnforcementLevel.NONE, "nothing available")
+
+    state.device_service.ingest(make_device(), source="udev")
+
+    assert backend.denied == []
+    kinds = [a.kind for a in state.alerts.list(limit=20)]
+    assert "enforcement_not_available" in kinds
+    events = state.events.list(limit=20)
+    assert any(e["type"] == "enforcement_not_available" for e in events)
+
+
+def test_failed_backend_denial_is_reported_not_swallowed(tmp_path):
+    backend = _fake_backend(applied=False, message="usbguard: permission denied")
+    state = _storage_state(tmp_path, backend)
+
+    state.device_service.ingest(make_device(), source="udev")
+
+    assert backend.denied, "the backend was asked"
+    events = state.events.list(limit=20)
+    failed = [e for e in events if e["type"] == "enforcement_failed"]
+    assert failed, "a refused denial must be an event, not a silent success"
+    assert "permission denied" in failed[0]["message"]
+    kinds = [a.kind for a in state.alerts.list(limit=20)]
+    assert "enforcement_failed" in kinds
+
+
+def test_backend_exception_does_not_kill_the_monitor_thread(tmp_path):
+    class Exploding:
+        level = EnforcementLevel.USBGUARD
+
+        def status(self):  # pragma: no cover - not queried here
+            from usbguardian.linux.enforcement import BackendStatus
+
+            return BackendStatus(self.level, True, "fake", {})
+
+        def deny(self, device):
+            raise RuntimeError("backend exploded")
+
+        def allow(self, device):  # pragma: no cover - not used
+            return None
+
+    state = _storage_state(tmp_path, Exploding())
+    record = state.device_service.ingest(make_device(), source="udev")
+    assert record.decision.action == Action.DENY
+    assert any(e["type"] == "enforcement_failed" for e in state.events.list(limit=20))
+
+
+def test_auto_enforcement_can_be_disabled_explicitly(tmp_path):
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+    state.policy_service.update({"auto_enforce_denials": False}, actor="tester")
+
+    state.device_service.ingest(make_device(), source="udev")
+
+    assert backend.denied == []
+    assert any(e["type"] == "enforcement_not_available" for e in state.events.list(limit=20))
+
+
+def test_simulated_devices_never_reach_the_backend(tmp_path):
+    backend = _fake_backend()
+    state = _storage_state(tmp_path, backend)
+    device = make_device()
+    device.simulated = True
+
+    state.device_service.ingest(device, source="simulated")
+
+    assert backend.denied == []
+
+
+def test_usbguard_output_is_parsed_without_brief_flag(tmp_path, monkeypatch):
+    """The user's Kali box rejected ``usbguard list-devices --brief``: that option
+    does not exist in any release, so a healthy daemon was reported unreachable
+    and enforcement silently fell back to database-only."""
+
+    from usbguardian.core.config import EnforcementConfig
+    from usbguardian.linux.enforcement import EnforcementManager
+
+    monkeypatch.setenv("PATH", _fake_usbguard(tmp_path, support_brief=False) + ":/usr/bin:/bin")
+    manager = EnforcementManager(EnforcementConfig())
+    status = manager.usbguard.status()
+
+    assert status.available is True, status.reason
+    assert status.details["device_count"] == 2
+    assert status.details["blocked_count"] == 1
+    assert manager.active_backend()[0].level is EnforcementLevel.USBGUARD
+
+
+def test_list_devices_parser_handles_real_output_shapes():
+    from usbguardian.linux.enforcement import parse_list_devices
+
+    output = (
+        '1: allow id 1d6b:0002 serial "0000:00:14.0" name "xHCI Host Controller" '
+        'hash "JDOb0BiktYs2ct3mSQKopnOOV2h9MGYADwhT+oUtF2s=" parent-hash "4PHG=" via-port "usb1" with-interface 09:00:00\n'
+        '14: block id 0781:5583 serial "4C5300" name "Ultra Fit" hash "jReWv" '
+        'with-interface { 08:06:50 } via-port "1-3"\n'
+        "not a device line\n"
+    )
+    devices = parse_list_devices(output)
+    assert [d.device_id for d in devices] == ["1", "14"]
+    assert devices[1].target == "block"
+    assert devices[1].vendor_id == "0781"
+    assert devices[1].serial == "4C5300"
+
+
+def test_permission_denied_is_reported_with_the_add_user_hint(tmp_path, monkeypatch):
+    """An unprivileged dashboard usually may not query the daemon. That must be
+    explained once, with the exact fix, instead of a generic failure."""
+
+    binary = tmp_path / "bin" / "usbguard"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.write_text(
+        "#!/bin/sh\n"
+        'echo "You are not authorized to perform this operation." >&2\n'
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", str(binary.parent) + ":/usr/bin:/bin")
+
+    from usbguardian.core.config import EnforcementConfig
+    from usbguardian.linux.enforcement import EnforcementManager
+
+    status = EnforcementManager(EnforcementConfig()).usbguard.status()
+    assert status.available is False
+    assert status.details["permission_denied"] is True
+    assert "add-user" in status.reason
+    assert "denied by USBGuard's own rules" in status.reason

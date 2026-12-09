@@ -99,6 +99,10 @@ in the kernel.
 * **Content Security Policy**: `default-src 'self'` with no `unsafe-inline` and
   no external origins; the dashboard works offline.
 * **Clickjacking**: `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+  The opt-in `app.allow_embedding` switch removes both and relaxes the session
+  cookie to `SameSite=Lax` so a preview pane can frame the dashboard. That is a
+  deliberate, documented hole: use it only for local previews, never on a
+  deployment that holds real trust decisions.
 * **MIME sniffing**: `X-Content-Type-Options: nosniff`.
 * **Caching of sensitive pages**: `Cache-Control: no-store` for `/api/*` and the
   login flow.

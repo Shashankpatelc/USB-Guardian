@@ -168,13 +168,18 @@ def apply_security_headers(app: Flask) -> None:
     @app.after_request
     def _headers(response: Response) -> Response:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        # Framing protection is on by default. app.allow_embedding is an
+        # explicit, documented opt-out for preview panes; it widens clickjacking
+        # exposure and must never be enabled on a real deployment.
+        frames = "frame-ancestors *" if config.app.allow_embedding else "frame-ancestors 'none'"
+        if not config.app.allow_embedding:
+            response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-            "connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; "
+            f"connect-src 'self'; font-src 'self'; form-action 'self'; {frames}; "
             "base-uri 'none'; object-src 'none'",
         )
         if request.path.startswith("/api/") or request.path in ("/login", "/logout"):

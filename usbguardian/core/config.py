@@ -63,6 +63,11 @@ class AppConfig:
     host: str = "127.0.0.1"
     port: int = 8770
     debug: bool = False
+    #: Allow the dashboard to be framed by a parent page (preview/debug only).
+    #: Disables ``X-Frame-Options`` and ``frame-ancestors``, and switches the
+    #: session cookie to ``SameSite=Lax`` so it survives third-party framing.
+    #: Never enable in production; see docs/SECURITY.md.
+    allow_embedding: bool = False
 
     @property
     def base_url(self) -> str:
@@ -103,6 +108,9 @@ class PolicyConfig:
     #: When a device with an existing trust record is inserted, allow it
     #: without a database write (the record is the authorisation).
     auto_authorize_trusted_devices: bool = True
+    #: Apply a denial to the OS as soon as the policy denies a newly connected
+    #: device (USBGuard / privileged helper). Off means database-only decisions.
+    auto_enforce_denials: bool = True
     scan_authorized_devices: bool = True
     revoke_trust_on_threat: bool = True
     block_device_on_threat: bool = True
@@ -240,7 +248,11 @@ def _app_from(raw: dict[str, Any]) -> AppConfig:
     host = _as_str(sec.get("host", os.environ.get("USBG_HOST", defaults.host)), "app.host")
     port = _as_int(sec.get("port", os.environ.get("USBG_PORT", defaults.port)), "app.port", minimum=1, maximum=65535)
     debug = _as_bool(sec.get("debug", os.environ.get("USBG_DEBUG", defaults.debug)), "app.debug")
-    return AppConfig(host=host, port=port, debug=debug)
+    allow_embedding = _env_bool(
+        "USBG_ALLOW_EMBED",
+        _as_bool(sec.get("allow_embedding", defaults.allow_embedding), "app.allow_embedding"),
+    )
+    return AppConfig(host=host, port=port, debug=debug, allow_embedding=allow_embedding)
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -256,16 +268,21 @@ def load_config(
     base_dir: str | os.PathLike[str] | None = None,
     data_dir: str | os.PathLike[str] | None = None,
     overrides: dict[str, Any] | None = None,
+    use_default_file: bool = True,
 ) -> Config:
     """Load and validate configuration. Raises :class:`ConfigError` on problems."""
 
     root = Path(base_dir or Path(__file__).resolve().parents[2])
     supplied = path or os.environ.get("USBG_CONFIG")
     config_path = Path(supplied).resolve() if supplied else root / "config.toml"
+    if not supplied and not use_default_file:
+        # Used by the test suite: never pick up a developer's local config.toml,
+        # so results depend only on documented defaults plus explicit overrides.
+        config_path = None
     raw: dict[str, Any] = {}
     warnings: list[str] = []
 
-    if config_path.is_file():
+    if config_path is not None and config_path.is_file():
         try:
             with open(config_path, "rb") as handle:
                 raw = tomllib.load(handle)
@@ -384,6 +401,10 @@ def load_config(
         auto_authorize_trusted_devices=_as_bool(
             pol_raw.get("auto_authorize_trusted_devices", pol_defaults.auto_authorize_trusted_devices),
             "policy.auto_authorize_trusted_devices",
+        ),
+        auto_enforce_denials=_as_bool(
+            pol_raw.get("auto_enforce_denials", pol_defaults.auto_enforce_denials),
+            "policy.auto_enforce_denials",
         ),
         scan_authorized_devices=_as_bool(
             pol_raw.get("scan_authorized_devices", pol_defaults.scan_authorized_devices),
@@ -546,6 +567,7 @@ def policy_to_dict(policy: PolicyConfig) -> dict[str, Any]:
         "temporary_auth_default_minutes": policy.temporary_auth_default_minutes,
         "temporary_auth_max_minutes": policy.temporary_auth_max_minutes,
         "auto_authorize_trusted_devices": policy.auto_authorize_trusted_devices,
+        "auto_enforce_denials": policy.auto_enforce_denials,
         "scan_authorized_devices": policy.scan_authorized_devices,
         "revoke_trust_on_threat": policy.revoke_trust_on_threat,
         "block_device_on_threat": policy.block_device_on_threat,

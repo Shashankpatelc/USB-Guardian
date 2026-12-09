@@ -350,3 +350,34 @@ def test_simulation_endpoint_disabled_by_default(app_factory):
     login(test_client, state)
     response = test_client.post("/api/simulation/inject", json={}, headers=api_headers(test_client))
     assert response.status_code == 400
+
+
+def test_embedding_is_off_by_default_and_explicit_when_enabled(tmp_path):
+    """Preview panes frame the dashboard. Framing protection must stay on by
+    default and may only be relaxed through the explicit app.allow_embedding
+    switch, which also has to loosen the session cookie from SameSite=Strict."""
+
+    from conftest import build_config
+
+    from usbguardian.api.app import create_app
+
+    config = build_config(tmp_path, simulation=True)
+    app = create_app(config)
+    client = app.test_client()
+    response = client.get("/login")
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+    assert app.config["SESSION_COOKIE_SAMESITE"] == "Strict"
+
+    embedded_dir = tmp_path / "embedded"
+    embedded_dir.mkdir()
+    embed_config = build_config(embedded_dir, simulation=True, app={"allow_embedding": True})
+    embed_app = create_app(embed_config)
+    embed_response = embed_app.test_client().get("/login")
+    assert "X-Frame-Options" not in embed_response.headers
+    assert "frame-ancestors *" in embed_response.headers["Content-Security-Policy"]
+    # Everything else stays locked down.
+    assert embed_response.headers["X-Content-Type-Options"] == "nosniff"
+    assert "object-src 'none'" in embed_response.headers["Content-Security-Policy"]
+    assert embed_app.config["SESSION_COOKIE_SAMESITE"] == "Lax"
+    assert embed_app.config["SESSION_COOKIE_HTTPONLY"] is True

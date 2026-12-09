@@ -31,7 +31,7 @@ kernel actually *enforces*.
 | Detection | Real-time via udev (pyudev), with a sysfs polling fallback. Every event records which source produced it. |
 | Identity | VID, PID, serial, interface classes, firmware revision and a stable fingerprint. Missing/generic serials, serial collisions and composite HID+storage devices are flagged. |
 | Policy | Default-deny for unknown devices. Keyboards, mice and hubs are protected so you cannot lock yourself out. Permanent trust, temporary authorization with expiry, revocation, explicit blocklist. |
-| Enforcement | USBGuard or an explicitly configured sysfs helper when available. Otherwise policy is **database-only** — and the UI says so on every page. |
+| Enforcement | Denied devices are pushed to USBGuard or an explicitly configured sysfs helper automatically (`policy.auto_enforce_denials`). With no backend, policy is **database-only** — and the UI says so on every page and every event. |
 | Scanning | ClamAV when installed (clamdscan/clamscan), plus built-in heuristics that always run. Files are quarantined with 0600 permissions and a verified SHA-256. |
 | Response | A malware finding restricts a previously trusted device (trust and file safety are separate decisions), raises an alert and is audited. |
 | Dashboard | Overview with charts, devices, trusted, blocked, alerts, scans/quarantine, policy, reports (JSON/CSV/Markdown) and an audit trail. |
@@ -141,7 +141,7 @@ The dashboard never runs as root. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q          # 168 tests, ~12 s, no root, no hardware
+.venv/bin/python -m pytest -q          # 179 tests, ~11 s, no root, no hardware
 ./scripts/usbguardian.sh test          # same, via the launcher
 ```
 

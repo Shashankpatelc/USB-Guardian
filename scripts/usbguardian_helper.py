@@ -159,7 +159,7 @@ class Helper:
         return result.returncode, result.stdout.strip(), result.stderr.strip()
 
     def usbguard_status(self) -> dict[str, Any]:
-        code, out, err = self._usbguard(["list-devices", "--brief"])
+        code, out, err = self._usbguard(["list-devices"])
         return {"ok": code == 0, "message": "queried usbguard", "output": out[:4000], "error": err[:500]}
 
     def usbguard_apply(self, params: dict[str, Any]) -> dict[str, Any]:

@@ -109,6 +109,28 @@ or trust it again.
 
 ## Policy and enforcement
 
+**`USBGuard is installed but its daemon could not be queried (list-devices: unrecognized option '--brief')`**
+A bug fixed in this version: the dashboard passed a `--brief` flag that no
+USBGuard release has ever accepted, so the daemon rejected the command and a
+healthy install was reported as unavailable — which also disabled the USBGuard
+enforcement backend. The backend now runs the plain `usbguard list-devices` and
+parses its real output (`<id>: <allow|block|reject> id vid:pid serial "..."`).
+Verify with `./scripts/usbguardian.sh check`; it should print
+`USBGuard  available: USBGuard daemon is reachable.`
+
+**`USBGuard ... this unprivileged user may not query it`**
+Expected on a default install: the daemon trusts root, not your user. Devices
+are still blocked by USBGuard's own rules, but the dashboard cannot read or add
+rules. Fix it with `sudo usbguard add-user "$USER" --devices=list,modify --policy=list`
+or a polkit rule — see [INSTALL.md](INSTALL.md).
+
+**Enforcement says `none` even though USBGuard is installed**
+Both must hold: the binary is present *and* the unprivileged user can query the
+daemon. Run `./scripts/usbguardian.sh check` and read the `USBGuard` line; it
+now names the exact reason and the command that fixes it. Without a queryable
+daemon, policy is database-only and the dashboard says so on every event.
+
+
 **Every action says "database only — the OS was not changed"**
 No enforcement backend is active. Either install USBGuard
 (`sudo apt install usbguard`) and make sure its daemon answers, or install the

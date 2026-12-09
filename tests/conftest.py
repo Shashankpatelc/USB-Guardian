@@ -27,6 +27,39 @@ from usbguardian.linux.sysfs import SysfsResolver  # noqa: E402
 
 
 # ----------------------------------------------------------------------
+# isolation from the developer's machine
+# ----------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def isolate_environment(monkeypatch):
+    """Keep the suite independent of a developer's local setup.
+
+    Without this, a real ``config.toml`` (and ambient ``USBG_*`` variables) in
+    the checkout silently changes what the tests exercise — a host binding, a
+    scanner prefix or an enforcement backend set for local use would make the
+    suite fail or, worse, pass for the wrong reason.
+    """
+
+    for name in (
+        "USBG_CONFIG",
+        "USBG_HOST",
+        "USBG_PORT",
+        "USBG_DEBUG",
+        "USBG_ALLOW_EMBED",
+        "USBG_ALLOW_ANY_HOST",
+        "USBG_TRUSTED_HOSTS",
+        "USBG_SECRET_KEY",
+        "USBG_COOKIE_SECURE",
+        "USBG_ALLOW_SIMULATION",
+        "USBG_ENFORCEMENT_BACKEND",
+        "USBG_HELPER_SOCKET",
+        "USBG_USBGUARD_SOCKET",
+        "USBG_SCANNER_ENABLED",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    yield
+
+
+# ----------------------------------------------------------------------
 # device builders
 # ----------------------------------------------------------------------
 def make_device(
@@ -96,7 +129,12 @@ def build_config(tmp_path: Path, *, simulation: bool = True, **sections: Any) ->
     }
     for key, value in sections.items():
         overrides.setdefault(key, {}).update(value)
-    config = load_config(base_dir=ROOT, data_dir=tmp_path / "data", overrides=overrides)
+    config = load_config(
+        base_dir=ROOT,
+        data_dir=tmp_path / "data",
+        overrides=overrides,
+        use_default_file=False,
+    )
     (tmp_path / "media").mkdir(exist_ok=True)
     return config
 

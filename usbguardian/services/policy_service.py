@@ -29,6 +29,7 @@ class PolicyService:
         "require_complete_identity_for_permanent_trust",
         "block_composite_hid_storage",
         "auto_authorize_trusted_devices",
+        "auto_enforce_denials",
         "scan_authorized_devices",
         "revoke_trust_on_threat",
         "block_device_on_threat",
@@ -214,6 +215,14 @@ class PolicyService:
                 "label": "Auto-authorize known trusted devices",
                 "type": "bool",
                 "help": "Treat an existing trust record as authorization when the device is reinserted.",
+            },
+            "auto_enforce_denials": {
+                "label": "Block denied devices on this host",
+                "type": "bool",
+                "help": (
+                    "Apply a policy denial to the OS immediately (USBGuard or the privileged helper). "
+                    "With no backend installed this only records the decision; the dashboard says so on every event."
+                ),
             },
             "scan_authorized_devices": {
                 "label": "Scan authorized storage automatically",

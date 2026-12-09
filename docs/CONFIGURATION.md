@@ -23,8 +23,9 @@ Paths:
 | `host` | `127.0.0.1` | — | Bind address. Keep loopback unless you terminate TLS in front. |
 | `port` | `8770` | 1–65535 | Dashboard port. |
 | `debug` | `false` | bool | Debug logging. Never enable for a real deployment. |
+| `allow_embedding` | `false` | bool | Let a parent page frame the dashboard. Removes `X-Frame-Options`, sets `frame-ancestors *`, and switches the session cookie to `SameSite=Lax`. Preview/debug use only — it weakens clickjacking protection. |
 
-Environment: `USBG_HOST`, `USBG_PORT`, `USBG_DEBUG`, `USBG_TRUSTED_HOSTS`
+Environment: `USBG_HOST`, `USBG_PORT`, `USBG_DEBUG`, `USBG_ALLOW_EMBED`, `USBG_TRUSTED_HOSTS`
 (comma-separated extra hostnames allowed in the `Host` header),
 `USBG_ALLOW_ANY_HOST=1` (disables the Host check — only for tests).
 
@@ -68,6 +69,7 @@ values below are the defaults and the reset target.
 | `temporary_auth_default_minutes` | `60` | Pre-filled duration. |
 | `temporary_auth_max_minutes` | `1440` | Upper bound for any temporary authorization. |
 | `auto_authorize_trusted_devices` | `true` | An existing trust record authorizes a reinserted device. |
+| `auto_enforce_denials` | `true` | Apply a denial to the OS as soon as policy denies a device (USBGuard/helper). With no backend it only records and the UI says so. Never applies to protected input devices or hubs. |
 | `scan_authorized_devices` | `true` | Auto-scan authorized storage when mounted. |
 | `revoke_trust_on_threat` | `true` | Restrict a device after a positive detection. |
 | `block_device_on_threat` | `true` | Also blocklist it after a positive detection. |
@@ -123,6 +125,7 @@ Environment: `USBG_SCANNER_ENABLED=0` to disable.
 | `USBG_DATA_DIR` | Data directory (database, quarantine, logs). |
 | `USBG_SECRET_KEY` | Flask secret key (≥32 chars). Otherwise generated and stored. |
 | `USBG_HOST`, `USBG_PORT`, `USBG_DEBUG` | `[app]` overrides. |
+| `USBG_ALLOW_EMBED` | `1` sets `[app] allow_embedding` (framed previews). |
 | `USBG_COOKIE_SECURE` | `[session] cookie_secure`. |
 | `USBG_ALLOW_SIMULATION` | `[detector] allow_simulation`. |
 | `USBG_ENFORCEMENT_BACKEND` | `[enforcement] backend`. |

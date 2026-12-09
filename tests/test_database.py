@@ -190,7 +190,9 @@ def test_device_upsert_preserves_first_seen_and_scopes_columns(db):
 
 # ------------------------------------------------------------ configuration
 def test_config_defaults_are_safe(tmp_path):
-    config = load_config(base_dir=Path.cwd(), data_dir=tmp_path / "data")
+    # use_default_file=False: assert the *documented* defaults, not whatever
+    # config.toml a developer happens to have in the checkout.
+    config = load_config(base_dir=Path.cwd(), data_dir=tmp_path / "data", use_default_file=False)
     assert config.policy.default_deny is True
     assert config.policy.protect_input_devices is True
     assert config.detector.allow_simulation is False

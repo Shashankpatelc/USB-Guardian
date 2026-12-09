@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }}{% endblock %}
+{% block heading %}Something went wrong{% endblock %}
+{% block subtitle %}<code>{{ error_code }}</code>{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <p class="lead">{{ message }}</p>
+  {% if details and details.problems %}
+  <ul class="problems">
+    {% for problem in details.problems %}<li>{{ problem }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  <p><a class="btn" href="{{ url_for('pages.overview') }}">Back to overview</a></p>
+</section>
+{% endblock %}

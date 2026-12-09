@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block heading %}Reports &amp; Audit Trail{% endblock %}
+{% block subtitle %}Exports are generated from the current database; nothing is uploaded anywhere.{% endblock %}
+
+{% block content %}
+<section class="card">
+  <header class="card-head"><h2>Export</h2></header>
+  <div class="export-grid">
+    {% for kind, title, description in [
+      ('full', 'Full report', 'All devices, alerts, scans, quarantine and recent audit rows.'),
+      ('security', 'Security report', 'Only denied or high-risk devices plus open alerts.'),
+      ('devices', 'Device inventory', 'Every known device with identity, trust and enforcement state.'),
+      ('audit', 'Audit trail', 'Every state-changing action with actor, target and outcome.'),
+    ] %}
+    <div class="export-card">
+      <h3>{{ title }}</h3>
+      <p>{{ description }}</p>
+      <div class="action-group">
+        <a class="btn btn-sm" href="{{ url_for('api.report', kind=kind, format='json') }}">JSON</a>
+        <a class="btn btn-sm" href="{{ url_for('api.report', kind=kind, format='csv') }}">CSV</a>
+        <a class="btn btn-sm" href="{{ url_for('api.report', kind=kind, format='md') }}">Markdown</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="hint">Every export is recorded in the audit trail with your administrator name and the chosen format.</p>
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Database</h2></header>
+  <dl class="kv compact">
+    {% for table, count in counts.items() %}
+    <dt>{{ table.replace('_', ' ') }}</dt><dd>{{ count }} row(s)</dd>
+    {% endfor %}
+  </dl>
+</section>
+
+<section class="card">
+  <header class="card-head">
+    <h2>Audit trail</h2>
+    <span class="muted">most recent 100 entries</span>
+  </header>
+  {% if audit %}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Outcome</th><th>Source</th></tr></thead>
+    <tbody>
+      {% for row in audit %}
+      <tr>
+        <td class="small">{{ row.ts }}</td>
+        <td class="small">{{ row.actor }}</td>
+        <td><span class="badge badge-quiet">{{ row.action.replace('_', ' ') }}</span></td>
+        <td class="mono tiny">{{ row.target or '—' }}</td>
+        <td>
+          <span class="badge badge-{{ 'ok' if row.outcome == 'success' else 'warn' if row.outcome in ['failure','denied','blocked'] else 'quiet' }}">{{ row.outcome }}</span>
+        </td>
+        <td class="small">{{ row.source_ip or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No audited actions yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Honest reporting</h2></header>
+  <p>Reports mark enforcement per device. Where the value is <code>none</code>, the decision was recorded in the database
+  but the operating system was not changed. Reports also never claim that a clean scan guarantees safety.</p>
+  <p>Device identifiers are descriptive metadata. Serial numbers are frequently absent, generic or cloned, so a shared
+  fingerprint is evidence of similarity, not proof of identity.</p>
+</section>
+{% endblock %}

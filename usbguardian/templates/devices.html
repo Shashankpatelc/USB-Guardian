@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}USB Devices{% endblock %}
+{% block heading %}USB Devices{% endblock %}
+{% block subtitle %}
+Identity, connection state, risk, trust, enforcement and scan status for every device USB Guardian knows.
+{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="{{ url_for('pages.devices') }}">
+    <label class="inline">
+      <span>Filter</span>
+      <select name="status" onchange="this.form.submit()">
+        {% for key, label in [('all','All devices'), ('connected','Connected'), ('storage','Storage only'), ('denied','Denied by policy'), ('trusted','Trusted or temporary'), ('blocked','Blocklisted'), ('untrusted','Untrusted')] %}
+        <option value="{{ key }}" {{ 'selected' if status_filter == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="inline grow">
+      <span>Search</span>
+      <input type="search" name="q" value="{{ search }}" placeholder="name, serial, VID:PID or fingerprint" maxlength="128">
+    </label>
+    <button class="btn" type="submit">Apply</button>
+    {% if search or status_filter != 'all' %}
+    <a class="btn btn-ghost" href="{{ url_for('pages.devices') }}">Clear</a>
+    {% endif %}
+  </form>
+</section>
+
+{% if not records %}
+<section class="card empty-state">
+  <h2>No devices match</h2>
+  <p>Connect a USB device, or start the monitor. If this host has no USB bus (a container, for example), nothing will ever appear here — use simulation mode for a demo.</p>
+</section>
+{% else %}
+<div class="table-wrap">
+<table class="data-table">
+  <thead>
+    <tr>
+      <th scope="col">Device</th>
+      <th scope="col">Identity</th>
+      <th scope="col">Class</th>
+      <th scope="col">State</th>
+      <th scope="col">Risk</th>
+      <th scope="col">Trust</th>
+      <th scope="col">Policy</th>
+      <th scope="col">Enforcement</th>
+      <th scope="col">Scan</th>
+      <th scope="col">Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for record in records %}
+    {% set device = record.device %}
+    {% set fp = record.fingerprint %}
+    <tr class="{{ 'row-simulated' if record.simulated }}" data-fingerprint="{{ fp }}">
+      <td>
+        <a class="strong" href="{{ url_for('pages.device_detail', fingerprint=fp) }}">{{ device.display_name }}</a>
+        <div class="muted small">
+          {{ device.manufacturer or 'unknown vendor' }}
+          {% if record.simulated %}<span class="badge badge-warn">simulated</span>{% endif %}
+        </div>
+      </td>
+      <td class="mono small">
+        {{ device.vendor_id }}:{{ device.product_id }}<br>
+        <span title="serial number">
+          {% if device.serial %}{{ device.serial | truncate(18, true, '…') }}{% else %}<em>no serial</em>{% endif %}
+        </span><br>
+        <span class="mono tiny">{{ record.identity.fingerprint_short }}</span>
+      </td>
+      <td>{{ device.device_class.value }}</td>
+      <td>
+        {% if record.connected %}<span class="badge badge-ok">connected</span>{% else %}<span class="badge badge-quiet">disconnected</span>{% endif %}
+      </td>
+      <td>
+        <span class="badge badge-{{ record.decision.risk.level }}" title="{{ record.decision.risk.signals | map(attribute='description') | join(' ') }}">
+          {{ record.decision.risk.level }} · {{ record.decision.risk.score }}
+        </span>
+      </td>
+      <td>
+        {% set trust = record.trust %}
+        {% if trust %}
+          <span class="badge badge-{{ 'ok' if trust.effective_state == 'trusted' else 'warn' if trust.effective_state == 'temporary' else 'bad' if trust.state == 'blocked' else 'quiet' }}">
+            {{ trust.effective_state }}
+          </span>
+          {% if trust.expires_at and trust.effective_state == 'temporary' %}
+          <div class="tiny muted">until {{ trust.expires_at }}</div>
+          {% endif %}
+        {% else %}
+          <span class="badge badge-quiet">untrusted</span>
+        {% endif %}
+      </td>
+      <td>
+        <span class="badge badge-{{ 'ok' if record.decision.allowed else 'bad' }}" title="{{ record.decision.explanation }}">
+          {{ record.decision.action.value }}
+        </span>
+        <div class="tiny muted">{{ record.decision.reason.value.replace('_', ' ') }}</div>
+      </td>
+      <td>
+        {% set enforcement = record.to_dict().enforcement %}
+        {% if enforcement.level == 'none' %}
+          <span class="badge badge-quiet" title="Database only: the OS still exposes this device.">db only</span>
+        {% elif enforcement.level == 'simulated' %}
+          <span class="badge badge-warn">simulated</span>
+        {% else %}
+          <span class="badge badge-{{ 'ok' if enforcement.active else 'quiet' }}">
+            {{ enforcement.level }}{{ '' if enforcement.active else ' (not applied)' }}
+          </span>
+        {% endif %}
+      </td>
+      <td>
+        {% set scan = record.scan %}
+        {% if scan %}
+          <span class="badge badge-{{ 'ok' if scan.status == 'clean' else 'bad' if scan.status == 'threats_found' else 'warn' if scan.status in ['error','unavailable'] else 'quiet' }}">
+            {{ scan.status.replace('_', ' ') }}
+          </span>
+          <div class="tiny muted">{{ scan.threats_found or 0 }} threats · {{ scan.finished_at or 'running' }}</div>
+        {% else %}
+          <span class="badge badge-quiet">not scanned</span>
+        {% endif %}
+      </td>
+      <td class="actions-cell">
+        <div class="action-group">
+          {% if record.trust and record.trust.effective_state in ['trusted', 'temporary'] %}
+          <button class="btn btn-sm btn-ghost" data-action="revoke" data-fp="{{ fp }}">Revoke</button>
+          {% else %}
+          <button class="btn btn-sm" data-action="trust" data-fp="{{ fp }}" {{ 'disabled' if not record.identity.identity_complete }}
+                  title="{{ 'Permanent trust needs a complete identity' if not record.identity.identity_complete else 'Grant permanent trust' }}">Trust</button>
+          {% endif %}
+          <button class="btn btn-sm" data-action="authorize" data-fp="{{ fp }}">Authorize…</button>
+          {% if record.trust and record.trust.state == 'blocked' %}
+          <button class="btn btn-sm btn-ghost" data-action="unblock" data-fp="{{ fp }}">Unblock</button>
+          {% else %}
+          <button class="btn btn-sm btn-danger" data-action="block" data-fp="{{ fp }}">Block</button>
+          {% endif %}
+          <button class="btn btn-sm btn-ghost" data-action="scan" data-fp="{{ fp }}">Scan</button>
+        </div>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="table-foot muted small">
+  {{ records | length }} device(s). Risk scores are heuristics for human review.
+  "Enforcement" shows what the OS actually does; `db only` means the decision exists only in this database.
+</div>
+{% endif %}
+
+<section class="card">
+  <header class="card-head"><h2>About these columns</h2></header>
+  <dl class="glossary">
+    <dt>Identity</dt><dd>VID:PID plus serial and fingerprint. Cloned hardware can share all of them, so this is not cryptographic proof.</dd>
+    <dt>Risk</dt><dd>Additive heuristic score (0–100) from missing/generic serials, serial collisions, HID+storage composites and unusual interface classes.</dd>
+    <dt>Trust</dt><dd><em>trusted</em> is permanent; <em>temporary</em> expires; <em>untrusted</em> means no record; <em>blocked</em> is the explicit blocklist.</dd>
+    <dt>Policy</dt><dd>The decision the policy engine reaches. Protected keyboards, mice and hubs are always allowed unless they also present storage.</dd>
+    <dt>Enforcement</dt><dd>The kernel-level reality. USBGuard or the sysfs helper can enforce; otherwise policy is advisory only.</dd>
+    <dt>Scan</dt><dd>Result of the last malware scan of mounted content. A clean result means "these checks found nothing".</dd>
+  </dl>
+</section>
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Security Policies{% endblock %}
+{% block heading %}Security Policies{% endblock %}
+{% block subtitle %}Validated policy settings. Changes take effect immediately and are audited.{% endblock %}
+
+{% block content %}
+<div class="notice notice-warn">
+  <strong>Before you change USB policy, understand the input-lockout risk.</strong>
+  If you deny every device, you can lose your keyboard and mouse — and the only keyboard you have may be USB.
+  USB Guardian protects keyboards, mice and hubs by default. Keep those protections on unless you have a
+  recovery plan. The tested recovery procedure is in <code>docs/RECOVERY.md</code>.
+</div>
+
+<section class="card">
+  <header class="card-head">
+    <h2>Policy settings</h2>
+    <span class="muted">changes are validated server-side</span>
+  </header>
+  <form id="policy-form" class="policy-grid">
+    {% for key, meta in options.items() %}
+    <div class="policy-row">
+      <div class="policy-label">
+        <label for="policy-{{ key }}">{{ meta.label }}</label>
+        <p class="hint">{{ meta.help }}</p>
+        {% if current.get(key) != defaults.get(key) %}
+        <span class="badge badge-warn">changed from default ({{ defaults.get(key) }})</span>
+        {% endif %}
+      </div>
+      <div class="policy-input">
+        {% if meta.type == 'bool' %}
+        <label class="switch">
+          <input type="checkbox" id="policy-{{ key }}" name="{{ key }}" {{ 'checked' if current.get(key) }}>
+          <span class="slider"></span>
+        </label>
+        {% else %}
+        <input type="number" id="policy-{{ key }}" name="{{ key }}" value="{{ current.get(key) }}" min="0" max="43200" step="1">
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">Save policy</button>
+      <button class="btn btn-ghost" type="button" id="policy-reset">Reset to defaults</button>
+      <span id="policy-status" class="muted small"></span>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Enforcement on this host</h2></header>
+  <div class="cap-grid">
+    <div class="cap {{ 'ok' if capabilities.usbguard.available else 'muted' }}">
+      <h3>USBGuard</h3>
+      <p>{{ capabilities.usbguard.reason }}</p>
+      {% if capabilities.usbguard.details %}
+      <pre class="tiny">{{ capabilities.usbguard.details | tojson(indent=2) }}</pre>
+      {% endif %}
+    </div>
+    <div class="cap {{ 'ok' if capabilities.sysfs.available else 'muted' }}">
+      <h3>sysfs helper</h3>
+      <p>{{ capabilities.sysfs.reason }}</p>
+      {% if capabilities.sysfs.details %}
+      <pre class="tiny">{{ capabilities.sysfs.details | tojson(indent=2) }}</pre>
+      {% endif %}
+    </div>
+    <div class="cap {{ 'ok' if capabilities.clamav else 'muted' }}">
+      <h3>ClamAV</h3>
+      <p>{{ 'Installed: ' ~ capabilities.clamav_engine if capabilities.clamav else 'Not installed.' }}</p>
+    </div>
+    <div class="cap {{ 'ok' if capabilities.is_root else 'muted' }}">
+      <h3>Privileges</h3>
+      <p>{% if capabilities.is_root %}The dashboard is running as root. This is not recommended; use the helper instead.{% else %}The dashboard runs unprivileged, as intended. Privileged work is delegated to the helper.{% endif %}</p>
+    </div>
+  </div>
+  <ul class="problems">
+    {% for note in capabilities.notes %}<li>{{ note }}</li>{% endfor %}
+  </ul>
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Configuration file (read-only view)</h2></header>
+  <dl class="kv">
+    <dt>Config path</dt><dd class="mono">{{ app_config.paths.config_path }}</dd>
+    <dt>Database</dt><dd class="mono">{{ app_config.paths.db_path }}</dd>
+    <dt>Quarantine</dt><dd class="mono">{{ app_config.quarantine.dir }}</dd>
+    <dt>Detector</dt><dd>{{ 'udev (polling fallback)' if app_config.detector.use_udev else 'polling' }} every {{ app_config.detector.poll_interval_seconds }}s{% if app_config.detector.allow_simulation %} · <strong>simulation enabled</strong>{% endif %}</dd>
+    <dt>Enforcement backend</dt><dd>{{ app_config.enforcement.backend }}{% if app_config.enforcement.backend == 'auto' %} → {{ enforcement_level }}{% endif %}</dd>
+    <dt>Scan mount allow-list</dt><dd class="mono">{{ app_config.scanner.mount_allow_prefix }}</dd>
+  </dl>
+  {% if app_config.warnings %}
+  <ul class="problems">{% for warning in app_config.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p class="hint">Paths, binaries and prefixes are file-only settings and require editing <code>config.toml</code> and restarting.</p>
+</section>
+{% endblock %}

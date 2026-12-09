@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block heading %}Overview{% endblock %}
+{% block subtitle %}Live state of USB devices, policy decisions and security incidents.{% endblock %}
+{% block actions %}
+<a class="btn btn-ghost" href="{{ url_for('pages.reports') }}">Export report</a>
+{% endblock %}
+
+{% block content %}
+{% if summary.simulated %}
+<div class="notice notice-warn">
+  <strong>Simulation mode.</strong> {{ summary.simulated }} device(s) on this page are simulated test data, not real hardware.
+  They are labelled with a <span class="badge badge-warn">simulated</span> badge everywhere.
+</div>
+{% endif %}
+{% if enforcement_level not in ['usbguard', 'sysfs'] %}
+<div class="notice notice-warn">
+  <strong>Database-only policy.</strong> {{ enforcement_explanation }}
+  Device decisions below are recorded, but the operating system is not blocking anything.
+  See <a href="{{ url_for('pages.policy') }}">Security Policies</a> for prerequisites.
+</div>
+{% endif %}
+
+<section class="stat-grid">
+  <article class="stat">
+    <span class="stat-label">Connected devices</span>
+    <span class="stat-value">{{ summary.connected_total }}</span>
+    <span class="stat-foot">{{ summary.by_class.get('storage', 0) }} storage · {{ summary.by_class.get('hid', 0) }} input</span>
+  </article>
+  <article class="stat {{ 'is-bad' if summary.denied }}">
+    <span class="stat-label">Denied by policy</span>
+    <span class="stat-value">{{ summary.denied }}</span>
+    <span class="stat-foot">of {{ summary.connected_total }} connected</span>
+  </article>
+  <article class="stat">
+    <span class="stat-label">Trusted / temporary</span>
+    <span class="stat-value">{{ trust_counts.trusted }} / {{ trust_counts.temporary }}</span>
+    <span class="stat-foot">{{ trust_counts.blocked }} blocked</span>
+  </article>
+  <article class="stat {{ 'is-bad' if alert_counts.open }}">
+    <span class="stat-label">Open alerts</span>
+    <span class="stat-value">{{ alert_counts.open }}</span>
+    <span class="stat-foot">{{ alert_counts.acknowledged }} acknowledged</span>
+  </article>
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <header class="card-head">
+      <h2>Risk profile of connected devices</h2>
+      <span class="muted">heuristic, not a verdict</span>
+    </header>
+    <div class="chart-wrap">
+      <canvas data-chart="risk" width="520" height="220"
+              data-values='{{ summary.risk_counts | tojson }}'></canvas>
+      <noscript><p>Charts require JavaScript. Counts: {{ summary.risk_counts }}</p></noscript>
+    </div>
+    <ul class="legend">
+      <li><span class="swatch sev-low"></span>Low {{ summary.risk_counts.low }}</li>
+      <li><span class="swatch sev-medium"></span>Medium {{ summary.risk_counts.medium }}</li>
+      <li><span class="swatch sev-high"></span>High {{ summary.risk_counts.high }}</li>
+      <li><span class="swatch sev-critical"></span>Critical {{ summary.risk_counts.critical }}</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <header class="card-head">
+      <h2>Event activity (7 days)</h2>
+      <span class="muted">devices, policy, scans</span>
+    </header>
+    <div class="chart-wrap">
+      <canvas data-chart="activity" width="520" height="220"
+              data-series='{{ series.activity | tojson }}'></canvas>
+    </div>
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <header class="card-head">
+      <h2>Recent alerts</h2>
+      <a href="{{ url_for('pages.alerts') }}">View all</a>
+    </header>
+    {% if alerts %}
+    <ul class="alert-list">
+      {% for alert in alerts %}
+      <li class="alert-row">
+        <span class="badge badge-{{ alert.severity.value }}">{{ alert.severity.value }}</span>
+        <div>
+          <strong>{{ alert.title }}</strong>
+          <p>{{ alert.message }}</p>
+          <small>{{ alert.created_at }} · {{ alert.status.value }}</small>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">No alerts recorded yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <header class="card-head">
+      <h2>Recent events</h2>
+      <a href="{{ url_for('pages.reports') }}">Audit trail</a>
+    </header>
+    <ul class="timeline">
+      {% for event in recent %}
+      <li>
+        <span class="dotline"></span>
+        <time>{{ event.ts }}</time>
+        <span class="badge badge-quiet">{{ event.type.replace('_', ' ') }}</span>
+        <p>{{ event.message }}</p>
+      </li>
+      {% else %}
+      <li><p class="empty">No events yet. Connect a USB device or start the monitor.</p></li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="card">
+  <header class="card-head">
+    <h2>Tooling and limitations</h2>
+  </header>
+  <div class="cap-grid">
+    <div class="cap {{ 'ok' if capabilities.get('usbguard', {}).get('available') else 'muted' }}">
+      <h3>USBGuard</h3>
+      <p>{{ capabilities.get('usbguard', {}).get('reason', 'unknown') }}</p>
+    </div>
+    <div class="cap {{ 'ok' if capabilities.get('sysfs', {}).get('available') else 'muted' }}">
+      <h3>sysfs helper</h3>
+      <p>{{ capabilities.get('sysfs', {}).get('reason', 'unknown') }}</p>
+    </div>
+    <div class="cap {{ 'ok' if capabilities.get('clamav') else 'muted' }}">
+      <h3>ClamAV</h3>
+      <p>{% if capabilities.get('clamav') %}Installed ({{ capabilities.get('clamav_engine') }}).{% else %}Not installed — built-in heuristics only, which cannot detect most malware.{% endif %}</p>
+    </div>
+    <div class="cap {{ 'ok' if monitor.running else 'muted' }}">
+      <h3>Detector</h3>
+      <p>{{ monitor.detector_mode }} · {{ monitor.events_seen }} events{% if monitor.queue_depth %} · {{ monitor.queue_depth }} queued{% endif %}</p>
+    </div>
+  </div>
+</section>
+{% endblock %}

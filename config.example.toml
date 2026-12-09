@@ -1,0 +1,80 @@
+# USB Guardian configuration example.
+#
+# Copy to config.toml (the launcher does this for you) and edit.
+# Every value below is a default; the file is optional. Unknown sections are
+# ignored; invalid values stop the application with a clear error rather than
+# being silently replaced.
+#
+# There are NO credentials in this file. The administrator password is stored as
+# a PBKDF2-SHA256 hash in the SQLite database, and the Flask secret key is
+# generated on first start and written to data/secret_key with mode 0600.
+
+[app]
+# Bind to loopback (recommended). 0.0.0.0 exposes the dashboard to the network;
+# if you do that, set session.cookie_secure and put TLS in front of it.
+host = "127.0.0.1"
+port = 8770
+debug = false
+
+[session]
+lifetime_minutes = 30       # absolute session lifetime (5-1440)
+idle_minutes = 10           # sign out after this much inactivity (1-1440)
+cookie_secure = false       # true only behind HTTPS, otherwise login cookies are dropped
+cookie_name = "usbg_session"
+max_failed_logins = 5       # then the account locks for lockout_seconds
+lockout_seconds = 300
+
+[detector]
+use_udev = true             # false = polling only
+poll_interval_seconds = 3.0 # polling fallback interval (0.5-300)
+allow_simulation = false    # true = use simulated devices only, clearly labelled
+# Vendor IDs to ignore entirely. 1d6b is the Linux Foundation: root hubs and
+# host controllers, which are part of the machine rather than removable media.
+ignore_vendor_ids = ["1d6b"]
+
+[policy]
+default_deny = true
+protect_input_devices = true          # never deny keyboards/mice (prevents input lockout)
+protect_hubs = true                   # never deny hubs
+require_complete_identity_for_permanent_trust = true
+block_composite_hid_storage = true    # HID + mass storage in one device
+temporary_auth_default_minutes = 60
+temporary_auth_max_minutes = 1440
+auto_authorize_trusted_devices = true
+scan_authorized_devices = true
+revoke_trust_on_threat = true
+block_device_on_threat = true
+max_risk_score_for_auto_trust = 20
+
+[enforcement]
+# auto    = USBGuard if its daemon answers, else the helper if present, else none
+# usbguard= USBGuard only
+# sysfs   = privileged helper only
+# none    = database-only policy
+backend = "auto"
+usbguard_bin = "usbguard"
+usbguard_socket = "/run/usbguard/usbguard.socket"
+usbguard_rule_file = "/etc/usbguard/rules.conf"
+sysfs_path = "/sys/bus/usb/drivers/usb"
+helper_socket = "/run/usbguardian/helper.sock"
+helper_group = "usbguardian"
+command_timeout_seconds = 10.0
+input_lockout_guard = true            # refuse policy changes that would deny local input
+
+[scanner]
+enabled = true
+prefer_clamav = true
+clamdscan_bin = "clamdscan"
+clamscan_bin = "clamscan"
+timeout_seconds = 1800
+max_file_size_bytes = 536870912       # 512 MiB per file
+max_files_per_scan = 50000
+scan_hidden = true
+mount_allow_prefix = "/media/"        # only scan mounts below this path
+run_builtin_checks_with_clamav = true # heuristics still run when ClamAV is present
+
+[quarantine]
+# dir defaults to <repo>/data/quarantine; set an absolute path to move it
+max_bytes = 536870912                 # total quarantine budget
+max_file_bytes = 67108864             # files larger than this are reported, not moved
+mode = "move"                         # "move" isolates the file, "copy" keeps the original

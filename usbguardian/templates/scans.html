@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Scans &amp; Quarantine{% endblock %}
+{% block heading %}Malware Scans &amp; Quarantine{% endblock %}
+{% block subtitle %}Scanning authorized storage and isolating detected files.{% endblock %}
+
+{% block content %}
+{% set engines = summary.engines %}
+<div class="notice {{ 'notice-info' if engines.clamav else 'notice-warn' }}">
+  {% if engines.clamav %}
+  <strong>ClamAV is installed</strong> ({{ engines.clamav_engine }}).
+  {% if engines.clamav_signature_age_days is not none %}
+    Signature database age: {{ engines.clamav_signature_age_days }} days{% if engines.clamav_signature_age_days > 7 %} — stale, run <code>sudo freshclam</code>{% endif %}.
+  {% endif %}
+  {% else %}
+  <strong>ClamAV is not installed.</strong> Only the built-in heuristics run, and they cannot detect most malware.
+  Install ClamAV for real signature scanning: <code>sudo apt install clamav clamav-daemon &amp;&amp; sudo freshclam</code>.
+  {% endif %}
+</div>
+
+<section class="stat-grid">
+  <article class="stat"><span class="stat-label">Scans recorded</span><span class="stat-value">{{ summary.scan_counts.clean + summary.scan_counts.threats_found + summary.scan_counts.error }}</span><span class="stat-foot">{{ summary.scan_counts.clean }} clean · {{ summary.scan_counts.threats_found }} with threats</span></article>
+  <article class="stat {{ 'is-bad' if summary.scan_counts.threats_found }}"><span class="stat-label">Devices with threats</span><span class="stat-value">{{ summary.scan_counts.threats_found }}</span></article>
+  <article class="stat"><span class="stat-label">Quarantined files</span><span class="stat-value">{{ summary.quarantine_counts.quarantined }}</span><span class="stat-foot">{{ summary.quarantine_bytes | human_bytes }}</span></article>
+  <article class="stat"><span class="stat-label">Scan engine</span><span class="stat-value small-value">{{ 'ClamAV' if engines.clamav else 'built-in' }}</span><span class="stat-foot">{{ 'plus heuristics' if engines.clamav else 'limited heuristics only' }}</span></article>
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Scan a device now</h2></header>
+  <form class="toolbar" id="scan-form">
+    <label class="inline grow">
+      <span>Authorized device</span>
+      <select name="fingerprint" required>
+        <option value="">Select a device…</option>
+        {% for record in records %}
+          {% if record.trust and record.trust.effective_state in ['trusted', 'temporary'] %}
+          <option value="{{ record.fingerprint }}">{{ record.device.display_name }} — {{ record.device.vendor_id }}:{{ record.device.product_id }}</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+    </label>
+    <button class="btn btn-primary" type="submit">Start scan</button>
+  </form>
+  <p class="hint">
+    Only devices the policy currently allows are listed. Scanning requires the device to be mounted below
+    <code>{{ app_config.scanner.mount_allow_prefix }}</code> by your desktop environment; USB Guardian never mounts untrusted media itself.
+  </p>
+  <div id="scan-result" class="result-box" hidden></div>
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Quarantine</h2><span class="muted">files are stored 0600, directory 0700</span></header>
+  {% if quarantine %}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Original path</th><th>Detection</th><th>Size</th><th>SHA-256</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for item in quarantine %}
+      <tr>
+        <td class="mono small">{{ item.original_path }}</td>
+        <td class="small">{{ item.detection or 'heuristic match' }}<div class="tiny muted">{{ item.engine }}</div></td>
+        <td class="small">{{ item.size | human_bytes }}</td>
+        <td class="mono tiny">{{ item.sha256[:24] }}…</td>
+        <td>
+          <span class="badge badge-{{ 'bad' if item.status == 'quarantined' else 'quiet' }}">{{ item.status }}</span>
+          {% if item.status == 'quarantined' and not item.present_on_disk %}
+          <div class="tiny muted">file missing on disk</div>
+          {% endif %}
+        </td>
+        <td>
+          {% if item.status == 'quarantined' %}
+          <button class="btn btn-sm btn-ghost" data-quarantine="restore" data-item="{{ item.id }}">Restore…</button>
+          <button class="btn btn-sm btn-danger" data-quarantine="delete" data-item="{{ item.id }}">Delete</button>
+          {% else %}
+          <span class="muted small">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">Nothing in quarantine.</p>
+  {% endif %}
+  <p class="hint">
+    Restoring puts the file back at its original path (or a path you choose) with mode 0600. Deletion is permanent and audited.
+    Quarantine is containment, not encryption: an administrator with root can always recover the bytes.
+  </p>
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Scan history</h2></header>
+  {% if scans %}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Started</th><th>Device</th><th>Engine</th><th>Status</th><th>Files</th><th>Threats</th><th>Mount</th><th>Notes</th></tr></thead>
+    <tbody>
+      {% for scan in scans %}
+      <tr>
+        <td class="small">{{ scan.started_at }}<div class="tiny muted">{{ scan.triggered_by }}</div></td>
+        <td><a class="mono tiny" href="{{ url_for('pages.device_detail', fingerprint=scan.fingerprint) }}">{{ scan.fingerprint[:18] }}…</a></td>
+        <td class="small">{{ scan.engine }}</td>
+        <td><span class="badge badge-{{ 'ok' if scan.status == 'clean' else 'bad' if scan.status == 'threats_found' else 'warn' }}">{{ scan.status.replace('_',' ') }}</span></td>
+        <td class="small">{{ scan.files_scanned }}</td>
+        <td class="small">{{ scan.threats_found }}</td>
+        <td class="mono tiny">{{ scan.mount_point or '—' }}</td>
+        <td class="small">{{ scan.error or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No scans yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <header class="card-head"><h2>Why a clean scan is not a clean bill of health</h2></header>
+  <ul class="problems">
+    {% for limitation in summary.limitations %}<li>{{ limitation }}</li>{% endfor %}
+    <li>Firmware-level attacks (a device that reflashes itself as a keyboard) are outside the scope of file scanning entirely.</li>
+    <li>Files the unprivileged dashboard user cannot read are not inspected.</li>
+  </ul>
+</section>
+{% endblock %}

@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime data (never commit databases, keys, quarantine content)
+config.toml
+instance/
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.pid
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp

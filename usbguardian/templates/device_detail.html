@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}{{ record.device.display_name }}{% endblock %}
+{% block heading %}{{ record.device.display_name }}{% endblock %}
+{% block subtitle %}
+<span class="mono">{{ record.fingerprint }}</span>
+{% endblock %}
+{% block actions %}
+<a class="btn btn-ghost" href="{{ url_for('pages.devices') }}">Back to devices</a>
+{% endblock %}
+
+{% block content %}
+<div class="grid-2">
+  <section class="card">
+    <header class="card-head"><h2>Identity</h2>
+      {% if record.simulated %}<span class="badge badge-warn">simulated device</span>{% endif %}
+    </header>
+    <dl class="kv">
+      <dt>Vendor / product</dt><dd class="mono">{{ record.device.vendor_id }}:{{ record.device.product_id }}</dd>
+      <dt>Manufacturer</dt><dd>{{ record.device.manufacturer or '—' }}</dd>
+      <dt>Product</dt><dd>{{ record.device.product or '—' }}</dd>
+      <dt>Serial</dt>
+      <dd>
+        {% if record.device.serial %}<span class="mono">{{ record.device.serial }}</span>{% else %}<em>not reported</em>{% endif %}
+        <span class="badge badge-{{ 'ok' if record.identity.serial_quality == 'present' else 'bad' }}">{{ record.identity.serial_quality }}</span>
+      </dd>
+      <dt>Firmware (bcdDevice)</dt><dd class="mono">{{ record.device.bcd_device or '—' }}</dd>
+      <dt>Interfaces</dt>
+      <dd>
+        {% for iface in record.device.interfaces %}
+          <span class="chip mono">class {{ iface.class_code or '?' }}/{{ iface.subclass or '?' }}/{{ iface.protocol or '?' }}{% if iface.driver %} · {{ iface.driver }}{% endif %}</span>
+        {% else %}
+          <em>none reported</em>
+        {% endfor %}
+      </dd>
+      <dt>Stable fingerprint</dt><dd class="mono tiny">{{ record.fingerprint }}</dd>
+      <dt>Identity complete</dt><dd>{{ 'yes' if record.identity.identity_complete else 'no' }}</dd>
+    </dl>
+    {% if record.identity.identity_warnings %}
+    <ul class="problems">{% for warning in record.identity.identity_warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+    {% endif %}
+    <p class="hint">{{ record.identity.note }}</p>
+  </section>
+
+  <section class="card">
+    <header class="card-head"><h2>Policy, trust and enforcement</h2></header>
+    <dl class="kv">
+      <dt>Connected</dt><dd>{{ 'yes' if record.connected else 'no' }} (last seen {{ record.last_seen }})</dd>
+      <dt>Trust state</dt><dd><span class="badge badge-quiet">{{ record.trust_state }}</span></dd>
+      {% if record.trust %}
+      <dt>Granted by</dt><dd>{{ record.trust.granted_by }} at {{ record.trust.granted_at }}</dd>
+      {% if record.trust.expires_at %}<dt>Expires</dt><dd>{{ record.trust.expires_at }}</dd>{% endif %}
+      {% if record.trust.label %}<dt>Label</dt><dd>{{ record.trust.label }}</dd>{% endif %}
+      {% if record.trust.notes %}<dt>Notes</dt><dd class="prewrap">{{ record.trust.notes }}</dd>{% endif %}
+      {% endif %}
+      <dt>Policy decision</dt>
+      <dd><span class="badge badge-{{ 'ok' if record.decision.allowed else 'bad' }}">{{ record.decision.action.value }}</span>
+          {{ record.decision.explanation }}</dd>
+      <dt>Enforcement</dt>
+      <dd>{{ record.to_dict().enforcement.label }}
+        {% if record.decision.enforcement.value == 'none' and record.decision.denied %}
+        <div class="hint">Recorded only: the operating system still exposes this device.</div>
+        {% endif %}
+      </dd>
+      <dt>Risk</dt>
+      <dd><span class="badge badge-{{ record.decision.risk.level }}">{{ record.decision.risk.level }} · {{ record.decision.risk.score }}/100</span></dd>
+    </dl>
+    {% if record.decision.risk.signals %}
+    <ul class="signal-list">
+      {% for signal in record.decision.risk.signals %}
+      <li><strong>+{{ signal.weight }}</strong> {{ signal.description }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    <div class="action-bar">
+      <button class="btn" data-action="trust" data-fp="{{ record.fingerprint }}"
+        {{ 'disabled' if not record.identity.identity_complete }}>Trust permanently</button>
+      <button class="btn" data-action="authorize" data-fp="{{ record.fingerprint }}">Authorize temporarily…</button>
+      <button class="btn btn-ghost" data-action="revoke" data-fp="{{ record.fingerprint }}">Revoke trust</button>
+      <button class="btn btn-danger" data-action="block" data-fp="{{ record.fingerprint }}">Block device</button>
+      <button class="btn btn-ghost" data-action="scan" data-fp="{{ record.fingerprint }}">Scan now</button>
+    </div>
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <header class="card-head"><h2>Last malware scan</h2></header>
+    {% if scan %}
+    <dl class="kv">
+      <dt>Status</dt><dd><span class="badge badge-{{ 'ok' if scan.status == 'clean' else 'bad' if scan.status == 'threats_found' else 'warn' }}">{{ scan.status.replace('_', ' ') }}</span></dd>
+      <dt>Engine</dt><dd>{{ scan.engine }}</dd>
+      <dt>Started / finished</dt><dd>{{ scan.started_at }} → {{ scan.finished_at or '—' }}</dd>
+      <dt>Files scanned</dt><dd>{{ scan.files_scanned }}</dd>
+      <dt>Threats</dt><dd>{{ scan.threats_found }}</dd>
+      <dt>Mount point</dt><dd class="mono">{{ scan.mount_point or '—' }}</dd>
+      {% if scan.error %}<dt>Notes</dt><dd class="prewrap">{{ scan.error }}</dd>{% endif %}
+    </dl>
+    <p class="hint">A clean result does not mean the device is safe.</p>
+    {% else %}
+    <p class="empty">This device has not been scanned.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <header class="card-head"><h2>Quarantined files from this device</h2></header>
+    {% if quarantined %}
+    <ul class="plain-list">
+      {% for item in quarantined %}
+      <li>
+        <code>{{ item.original_path }}</code>
+        <div class="tiny muted">{{ item.detection or 'heuristic match' }} · {{ item.status }} · sha256 {{ item.sha256[:16] }}…</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Nothing quarantined.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <header class="card-head"><h2>Device event history</h2></header>
+  <ul class="timeline">
+    {% for event in events %}
+    <li>
+      <span class="dotline"></span>
+      <time>{{ event.ts }}</time>
+      <span class="badge badge-quiet">{{ event.type.replace('_', ' ') }}</span>
+      <p>{{ event.message }}</p>
+    </li>
+    {% else %}
+    <li><p class="empty">No events recorded.</p></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}
